@@ -1,0 +1,139 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+@main
+struct PhotoViewerApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @State private var viewModel = ViewerViewModel()
+
+    var body: some Scene {
+        WindowGroup {
+            ViewerRootView(viewModel: viewModel)
+                .preferredColorScheme(.dark)
+                .frame(minWidth: 720, minHeight: 480)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1280, height: 800)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Открыть фото или папку…") {
+                    viewModel.presentOpenPanel()
+                }
+                .keyboardShortcut("o", modifiers: .command)
+            }
+
+            CommandMenu("Вид") {
+                Button("Вписать в экран") {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        viewModel.resetZoom()
+                    }
+                }
+                .keyboardShortcut("0", modifiers: .command)
+
+                Button("Масштаб 100%") {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        viewModel.zoomToActualSize()
+                    }
+                }
+                .keyboardShortcut("1", modifiers: .command)
+
+                Divider()
+
+                Button(viewModel.isFilmstripVisible ? "Скрыть ленту миниатюр" : "Показать ленту миниатюр") {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        viewModel.toggleFilmstrip()
+                    }
+                }
+                .keyboardShortcut("t", modifiers: .command)
+
+                Button(viewModel.isCleanMode ? "Выйти из чистого экрана" : "Чистый экран") {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        viewModel.toggleCleanMode()
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct ViewerRootView: View {
+    @Bindable var viewModel: ViewerViewModel
+    @State private var keyboardMonitor = KeyboardMonitor()
+    @State private var isDropTargeted = false
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            if viewModel.hasAssets {
+                PhotoCanvasView(viewModel: viewModel)
+
+                VStack(spacing: 0) {
+                    if !viewModel.isCleanMode {
+                        TopHUDBar(viewModel: viewModel)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+
+                    Spacer(minLength: 0)
+
+                    if viewModel.isCleanMode {
+                        CleanModePill(viewModel: viewModel)
+                            .transition(.opacity)
+                    } else if viewModel.isFilmstripVisible {
+                        FilmstripView(viewModel: viewModel)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(.easeOut(duration: 0.18), value: viewModel.isCleanMode)
+                .animation(.easeOut(duration: 0.18), value: viewModel.isFilmstripVisible)
+            } else {
+                WelcomeEmptyView(viewModel: viewModel)
+            }
+
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .padding(18)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onAppear {
+            keyboardMonitor.start { event in
+                viewModel.handleKeyEvent(event)
+            }
+            handleInitialArgumentsAndPendingURLs()
+        }
+        .onDisappear {
+            keyboardMonitor.stop()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .photoViewerOpenURLs)) { notification in
+            if let urls = notification.object as? [URL], let first = urls.first {
+                viewModel.open(url: first)
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            guard let provider = providers.first else { return false }
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                guard let url else { return }
+                Task { @MainActor in
+                    viewModel.open(url: url)
+                }
+            }
+            return true
+        }
+    }
+
+    private func handleInitialArgumentsAndPendingURLs() {
+        if let first = AppDelegate.pendingOpenURLs.first {
+            AppDelegate.pendingOpenURLs.removeAll()
+            viewModel.open(url: first)
+            return
+        }
+
+        let args = Array(CommandLine.arguments.dropFirst())
+        if let path = args.first(where: { !$0.hasPrefix("-") && FileManager.default.fileExists(atPath: $0) }) {
+            viewModel.open(url: URL(fileURLWithPath: path))
+        }
+    }
+}

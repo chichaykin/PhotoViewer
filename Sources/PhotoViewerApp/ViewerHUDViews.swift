@@ -1,0 +1,261 @@
+import SwiftUI
+
+struct TopHUDBar: View {
+    @Bindable var viewModel: ViewerViewModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            // Left: folder & filename
+            HStack(spacing: 8) {
+                if let folderURL = viewModel.folderURL {
+                    Text(folderURL.lastPathComponent)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.58))
+                        .lineLimit(1)
+                    Text("/")
+                        .foregroundStyle(.white.opacity(0.25))
+                }
+
+                if let asset = viewModel.currentAsset {
+                    Text(asset.displayName)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+
+                    Text(asset.badgeLabel)
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .foregroundStyle(asset.isPairedRawAndJpeg || asset.primaryKind == .raw ? Color.orange : Color.white.opacity(0.85))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            (asset.isPairedRawAndJpeg || asset.primaryKind == .raw ? Color.orange : Color.white)
+                                .opacity(0.18),
+                            in: Capsule()
+                        )
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            // Center: dimensions & counter
+            HStack(spacing: 10) {
+                if let dimensions = viewModel.dimensionsText {
+                    Text(dimensions)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.68))
+                }
+
+                Text(viewModel.counterText)
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.92))
+            }
+
+            // Right: zoom pill & toolbar buttons
+            HStack(spacing: 6) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        viewModel.toggleFitAndActualSize()
+                    }
+                } label: {
+                    Text(viewModel.zoomDisplayText)
+                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(viewModel.isZoomed ? .black : .white.opacity(0.92))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(
+                            viewModel.isZoomed ? Color.white : Color.white.opacity(0.12),
+                            in: Capsule()
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("Переключить Вписано ↔ 100% (Z или двойной клик)")
+
+                HUDIconButton(systemName: "folder", help: "Открыть фото или папку (⌘O)") {
+                    viewModel.presentOpenPanel()
+                }
+
+                HUDIconButton(
+                    systemName: "film",
+                    isActive: viewModel.isFilmstripVisible,
+                    help: "Показать / скрыть ленту миниатюр (T)"
+                ) {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        viewModel.toggleFilmstrip()
+                    }
+                }
+
+                HUDIconButton(
+                    systemName: "eye.slash",
+                    help: "Чистый экран (Tab)"
+                ) {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        viewModel.toggleCleanMode()
+                    }
+                }
+
+                HUDIconButton(
+                    systemName: "arrow.up.left.and.arrow.down.right",
+                    help: "Полный экран (⌘⌃F)"
+                ) {
+                    viewModel.toggleFullscreen()
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(.white.opacity(0.14), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.4), radius: 14, y: 4)
+        .padding(.horizontal, 18)
+        .padding(.top, 14)
+    }
+}
+
+struct CleanModePill: View {
+    @Bindable var viewModel: ViewerViewModel
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let asset = viewModel.currentAsset {
+                Text(asset.displayName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+
+                Text(asset.badgeLabel)
+                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .foregroundStyle(.orange)
+            }
+
+            if let dimensions = viewModel.dimensionsText {
+                Text("•")
+                    .foregroundStyle(.white.opacity(0.3))
+                Text(dimensions)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.72))
+            }
+
+            Text("•")
+                .foregroundStyle(.white.opacity(0.3))
+
+            Text(viewModel.counterText)
+                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.9))
+
+            Text("•")
+                .foregroundStyle(.white.opacity(0.3))
+
+            Text(viewModel.zoomDisplayText)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.78))
+
+            Text("Tab")
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.55))
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1.5)
+                .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(.white.opacity(0.14), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
+        .padding(.bottom, 16)
+    }
+}
+
+struct WelcomeEmptyView: View {
+    @Bindable var viewModel: ViewerViewModel
+
+    var body: some View {
+        VStack(spacing: 24) {
+            VStack(spacing: 10) {
+                Image(systemName: "camera.aperture")
+                    .font(.system(size: 52, weight: .light))
+                    .foregroundStyle(.white.opacity(0.85))
+
+                Text("PhotoViewer")
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(.white)
+
+                Text(viewModel.statusMessage ?? "Перетащите фото или папку в окно,\nлибо выберите их вручную")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white.opacity(0.65))
+                    .multilineTextAlignment(.center)
+            }
+
+            Button {
+                viewModel.presentOpenPanel()
+            } label: {
+                Label("Открыть фото или папку", systemImage: "folder.badge.plus")
+                    .font(.system(size: 14, weight: .semibold))
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+
+            VStack(spacing: 8) {
+                HStack(spacing: 18) {
+                    ShortcutBadge(keys: "← →", label: "Листать")
+                    ShortcutBadge(keys: "Z / 2×клик", label: "Зум 100%")
+                    ShortcutBadge(keys: "T", label: "Лента")
+                    ShortcutBadge(keys: "Tab", label: "Чистый экран")
+                    ShortcutBadge(keys: "⌘⌃F", label: "Полный экран")
+                }
+            }
+            .padding(.top, 8)
+        }
+        .padding(36)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
+    }
+}
+
+private struct HUDIconButton: View {
+    let systemName: String
+    var isActive: Bool = false
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(isActive ? Color.accentColor : Color.white.opacity(0.85))
+                .frame(width: 28, height: 24)
+                .background(
+                    isActive ? Color.accentColor.opacity(0.2) : Color.white.opacity(0.08),
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+}
+
+private struct ShortcutBadge: View {
+    let keys: String
+    let label: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(keys)
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.9))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            Text(label)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.white.opacity(0.55))
+        }
+    }
+}

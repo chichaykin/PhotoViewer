@@ -1,0 +1,88 @@
+import Foundation
+import PhotoCoachCore
+
+public struct FolderScanResult: Sendable {
+    public let folderURL: URL
+    public let assets: [PhotoAsset]
+    public let initialSelectionID: String?
+
+    public init(folderURL: URL, assets: [PhotoAsset], initialSelectionID: String?) {
+        self.folderURL = folderURL
+        self.assets = assets
+        self.initialSelectionID = initialSelectionID
+    }
+}
+
+public enum FolderScannerError: Error, LocalizedError, Sendable {
+    case unreadableLocation(URL)
+    case noSupportedPhotos(URL)
+
+    public var errorDescription: String? {
+        switch self {
+        case .unreadableLocation(let url):
+            return "Не удалось открыть «\(url.lastPathComponent)»."
+        case .noSupportedPhotos(let url):
+            return "В папке «\(url.lastPathComponent)» нет поддерживаемых фотографий."
+        }
+    }
+}
+
+public enum FolderScanner {
+    public static func scan(opening url: URL) throws -> FolderScanResult {
+        let standardizedURL = url.standardizedFileURL
+        let resourceValues: URLResourceValues
+        do {
+            resourceValues = try standardizedURL.resourceValues(forKeys: [.isDirectoryKey])
+        } catch {
+            throw FolderScannerError.unreadableLocation(standardizedURL)
+        }
+
+        let isDirectory = resourceValues.isDirectory == true
+        let folderURL = isDirectory ? standardizedURL : standardizedURL.deletingLastPathComponent()
+
+        let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
+        let fileURLs: [URL]
+        do {
+            fileURLs = try FileManager.default.contentsOfDirectory(
+                at: folderURL,
+                includingPropertiesForKeys: keys,
+                options: [.skipsHiddenFiles, .skipsPackageDescendants]
+            )
+        } catch {
+            throw FolderScannerError.unreadableLocation(folderURL)
+        }
+
+        var entries: [FileEntry] = []
+        entries.reserveCapacity(fileURLs.count)
+
+        for fileURL in fileURLs {
+            guard let values = try? fileURL.resourceValues(forKeys: Set(keys)),
+                  values.isRegularFile == true else {
+                continue
+            }
+            let size = Int64(values.fileSize ?? 0)
+            entries.append(
+                FileEntry(
+                    url: fileURL,
+                    fileSizeBytes: size,
+                    modificationDate: values.contentModificationDate
+                )
+            )
+        }
+
+        let assets = PhotoPairMerger.merge(entries: entries)
+
+        let initialSelectionID: String?
+        if !isDirectory {
+            initialSelectionID = assets.first(where: { $0.contains(fileURL: standardizedURL) })?.id ?? assets.first?.id
+        } else {
+            initialSelectionID = assets.first?.id
+        }
+
+        return FolderScanResult(
+            folderURL: folderURL,
+            assets: assets,
+            initialSelectionID: initialSelectionID
+        )
+    }
+}
