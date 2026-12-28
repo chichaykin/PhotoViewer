@@ -6,10 +6,12 @@ struct CoachSectionView: View {
     @State private var isShowingProfilePopover = false
 
     var body: some View {
+        let s = viewModel.strings
+
         VStack(alignment: .leading, spacing: 10) {
             // Header + Profile popover button
             HStack {
-                Text("ФОТО-ТРЕНЕР")
+                Text(s.sectionCoach)
                     .font(.system(size: 10, weight: .bold))
                     .tracking(0.6)
                     .foregroundStyle(.white.opacity(0.48))
@@ -31,7 +33,7 @@ struct CoachSectionView: View {
                     .background(.white.opacity(0.08), in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .help("Настройки камеры: потолок ISO, стабилизатор и кроп-фактор")
+                .help(s.cameraProfileButtonHelp)
                 .popover(isPresented: $isShowingProfilePopover, arrowEdge: .leading) {
                     CameraProfilePopoverView(viewModel: viewModel)
                 }
@@ -44,7 +46,7 @@ struct CoachSectionView: View {
                     Button {
                         viewModel.setGenre(genre)
                     } label: {
-                        Text(genre.localizedNameRU)
+                        Text(genre.localizedName(in: s.language))
                             .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
                             .foregroundStyle(isSelected ? .black : .white.opacity(0.76))
                             .frame(maxWidth: .infinity)
@@ -55,25 +57,25 @@ struct CoachSectionView: View {
                             )
                     }
                     .buttonStyle(.plain)
-                    .help(genre.shortDescriptionRU)
+                    .help(genre.shortDescription(in: s.language))
                 }
             }
 
             if let report = viewModel.currentCoachReport {
                 if !report.hasMetadata && report.findings.isEmpty {
-                    Text("Недостаточно данных для анализа съёмки")
+                    Text(s.coachInsufficientData)
                         .font(.system(size: 11.5))
                         .foregroundStyle(.white.opacity(0.5))
                         .padding(.vertical, 2)
                 } else {
-                    CoachVerdictBanner(report: report, requestedGenre: viewModel.selectedGenre)
+                    CoachVerdictBanner(report: report, requestedGenre: viewModel.selectedGenre, strings: s)
 
                     if viewModel.isLoadingVision {
                         HStack(spacing: 6) {
                             ProgressView()
                                 .controlSize(.mini)
                                 .tint(.white.opacity(0.6))
-                            Text("Проверка резкости и горизонта (Vision)…")
+                            Text(s.coachCheckingVision)
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(.white.opacity(0.55))
                         }
@@ -86,6 +88,7 @@ struct CoachSectionView: View {
                                     finding: finding,
                                     isZebraVisible: viewModel.isZebraOverlayVisible,
                                     isVisionVisible: viewModel.isVisionOverlayVisible,
+                                    strings: s,
                                     onToggleZebra: {
                                         viewModel.toggleZebraOverlay()
                                     },
@@ -107,13 +110,13 @@ struct CoachSectionView: View {
                     ProgressView()
                         .controlSize(.small)
                         .tint(.white.opacity(0.65))
-                    Text("Анализ параметров съёмки…")
+                    Text(s.coachAnalyzing)
                         .font(.system(size: 11.5))
                         .foregroundStyle(.white.opacity(0.58))
                 }
                 .padding(.vertical, 4)
             } else {
-                Text("Откройте фото для разбора ошибок и рекомендаций")
+                Text(s.coachEmptyPrompt)
                     .font(.system(size: 11.5))
                     .foregroundStyle(.white.opacity(0.5))
                     .padding(.vertical, 2)
@@ -125,6 +128,7 @@ struct CoachSectionView: View {
 private struct CoachVerdictBanner: View {
     let report: PhotoCoachReport
     let requestedGenre: SceneGenre
+    let strings: AppStrings
 
     private var accentColor: Color {
         if report.actionableFindingsCount == 0 {
@@ -147,10 +151,10 @@ private struct CoachVerdictBanner: View {
     private var subtitle: String? {
         var parts: [String] = []
         if requestedGenre == .auto && report.effectiveGenre != .auto {
-            parts.append("Сюжет: \(report.effectiveGenre.localizedNameRU)")
+            parts.append("\(strings.coachSubjectPrefix) \(report.effectiveGenre.localizedName(in: strings.language))")
         }
         if let safe = report.formattedSafeShutter {
-            parts.append("Порог с рук: ≤ \(safe)")
+            parts.append("\(strings.coachSafeShutterPrefix) \(safe)")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -162,7 +166,7 @@ private struct CoachVerdictBanner: View {
                 .foregroundStyle(accentColor)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(report.actionableFindingsCount == 0 ? "Экспозиция в порядке" : report.summaryHeadline)
+                Text(report.actionableFindingsCount == 0 ? strings.coachExposureOK : report.summaryHeadline)
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.white)
 
@@ -189,6 +193,7 @@ private struct CoachFindingCard: View {
     let finding: CoachFinding
     let isZebraVisible: Bool
     let isVisionVisible: Bool
+    let strings: AppStrings
     let onToggleZebra: () -> Void
     let onToggleVision: () -> Void
     let onZoomToSubject: () -> Void
@@ -275,7 +280,7 @@ private struct CoachFindingCard: View {
                         HStack(spacing: 4) {
                             Image(systemName: isZebraVisible ? "eye.fill" : "sun.max.trianglebadge.exclamationmark")
                                 .font(.system(size: 9.5))
-                            Text(isZebraVisible ? "Скрыть зебру (J)" : "Показать зебру (J)")
+                            Text(strings.zebraInlineTitle(isVisible: isZebraVisible))
                                 .font(.system(size: 10.2, weight: .semibold))
                         }
                         .foregroundStyle(isZebraVisible ? .black : .white.opacity(0.9))
@@ -287,6 +292,7 @@ private struct CoachFindingCard: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .help(strings.zebraOverlayHelp(isVisible: isZebraVisible))
                 }
 
                 if isSharpnessFinding {
@@ -295,7 +301,7 @@ private struct CoachFindingCard: View {
                             HStack(spacing: 4) {
                                 Image(systemName: "viewfinder.circle")
                                     .font(.system(size: 9.5))
-                                Text("На лицо 100% (F)")
+                                Text(strings.faceZoomInlineTitle)
                                     .font(.system(size: 10.2, weight: .semibold))
                             }
                             .foregroundStyle(.white.opacity(0.92))
@@ -304,12 +310,13 @@ private struct CoachFindingCard: View {
                             .background(.white.opacity(0.12), in: Capsule())
                         }
                         .buttonStyle(.plain)
+                        .help(strings.faceZoomButtonHelp)
 
                         Button(action: onToggleVision) {
                             HStack(spacing: 4) {
                                 Image(systemName: "person.crop.rectangle")
                                     .font(.system(size: 9.5))
-                                Text(isVisionVisible ? "Скрыть (V)" : "Рамки (V)")
+                                Text(strings.boxesInlineTitle(isVisible: isVisionVisible))
                                     .font(.system(size: 10.2, weight: .semibold))
                             }
                             .foregroundStyle(isVisionVisible ? .black : .white.opacity(0.9))
@@ -321,6 +328,7 @@ private struct CoachFindingCard: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .help(strings.visionOverlayHelp(isVisible: isVisionVisible))
                     }
                 }
 
@@ -329,7 +337,7 @@ private struct CoachFindingCard: View {
                         HStack(spacing: 4) {
                             Image(systemName: "level")
                                 .font(.system(size: 9.5))
-                            Text(isVisionVisible ? "Скрыть горизонт (V)" : "Горизонт (V)")
+                            Text(strings.horizonInlineTitle(isVisible: isVisionVisible))
                                 .font(.system(size: 10.2, weight: .semibold))
                         }
                         .foregroundStyle(isVisionVisible ? .black : .white.opacity(0.9))
@@ -341,6 +349,7 @@ private struct CoachFindingCard: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .help(strings.visionOverlayHelp(isVisible: isVisionVisible))
                 }
             }
             .padding(8)
@@ -361,17 +370,19 @@ private struct CameraProfilePopoverView: View {
     @Bindable var viewModel: ViewerViewModel
 
     var body: some View {
+        let s = viewModel.strings
+
         VStack(alignment: .leading, spacing: 14) {
-            Text("Профиль камеры для тренера")
+            Text(s.cameraProfileTitle)
                 .font(.system(size: 13, weight: .semibold))
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Рабочий потолок ISO")
+                Text(s.isoCeilingTitle)
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.secondary)
 
                 Picker(
-                    "Рабочий потолок ISO",
+                    s.isoCeilingTitle,
                     selection: Binding(
                         get: { viewModel.cameraProfile.comfortableISOCeiling },
                         set: { newValue in
@@ -399,21 +410,21 @@ private struct CameraProfilePopoverView: View {
                 )
             ) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Стабилизатор (IBIS / OIS)")
+                    Text(s.stabilizationTitle)
                         .font(.system(size: 12, weight: .medium))
-                    Text("Добавляет +2.5 стопа запаса для статики")
+                    Text(s.stabilizationSubtitle)
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                 }
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Кроп-фактор (если нет в EXIF)")
+                Text(s.cropFactorTitle)
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.secondary)
 
                 Picker(
-                    "Кроп-фактор",
+                    s.cropFactorTitle,
                     selection: Binding(
                         get: { viewModel.cameraProfile.fallbackCropPreset },
                         set: { newValue in
@@ -424,13 +435,34 @@ private struct CameraProfilePopoverView: View {
                     )
                 ) {
                     ForEach(SensorCropPreset.allCases, id: \.self) { preset in
-                        Text(preset.localizedNameRU).tag(preset)
+                        Text(preset.localizedName(in: s.language)).tag(preset)
+                    }
+                }
+                .labelsHidden()
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(s.languageMenuTitle)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+
+                Picker(
+                    s.languageMenuTitle,
+                    selection: Binding(
+                        get: { viewModel.appLanguage },
+                        set: { viewModel.setAppLanguage($0) }
+                    )
+                ) {
+                    ForEach(AppLanguage.allCases, id: \.self) { lang in
+                        Text(lang.displayName(in: s.language)).tag(lang)
                     }
                 }
                 .labelsHidden()
             }
         }
         .padding(14)
-        .frame(width: 268)
+        .frame(width: 276)
     }
 }

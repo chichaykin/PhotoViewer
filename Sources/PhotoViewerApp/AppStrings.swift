@@ -1,0 +1,325 @@
+import Foundation
+import PhotoCoachCore
+
+struct AppStrings: Sendable {
+    let language: ResolvedLanguage
+    let keys: KeyboardShortcutLabels
+
+    func t(_ ru: String, _ en: String) -> String {
+        language == .russian ? ru : en
+    }
+
+    // MARK: - General / Zoom
+    var fitZoomLabel: String { t("Вписано", "Fit") }
+    var scanningFolders: String { t("Сканирование папок…", "Scanning folders…") }
+    var revealInFinder: String { t("Показать в Finder", "Reveal in Finder") }
+    var revealInFinderHelp: String {
+        t("Открыть папку Selected в Finder", "Reveal the Selected folder in Finder")
+    }
+    var languageButtonHelp: String {
+        t("Язык интерфейса и подсказок (Русский / English / Системный)", "Interface and tooltip language (System / Русский / English)")
+    }
+    var languageMenuTitle: String { t("Язык", "Language") }
+
+    // MARK: - Top HUD Tooltips
+    func pickButtonHelp(isPicked: Bool) -> String {
+        if isPicked {
+            return t("Снять метку «Лучшее» (\(keys.p))", "Remove Pick flag (\(keys.p))")
+        }
+        return t("Отметить как «Лучшее» (\(keys.p))", "Flag as Pick (\(keys.p))")
+    }
+
+    func rejectButtonHelp(isRejected: Bool) -> String {
+        if isRejected {
+            return t("Снять метку «Брак» (\(keys.x))", "Remove Reject flag (\(keys.x))")
+        }
+        return t("Отметить как «Брак» (\(keys.x))", "Flag as Reject (\(keys.x))")
+    }
+
+    var zoomButtonHelp: String {
+        t("Переключить Вписано ↔ 100% (\(keys.z) или двойной клик)", "Toggle Fit ↔ 100% (\(keys.z) or double-click)")
+    }
+    var openButtonHelp: String {
+        t("Открыть фото или папку (⌘O)", "Open a photo or folder (⌘O)")
+    }
+    var faceZoomButtonHelp: String {
+        t("Зум 100% на лицо или главный объект (\(keys.f))", "Zoom 100% to face or main subject (\(keys.f))")
+    }
+    func visionOverlayHelp(isVisible: Bool) -> String {
+        if isVisible {
+            return t("Скрыть рамки резкости и горизонт (\(keys.v))", "Hide sharpness boxes and horizon (\(keys.v))")
+        }
+        return t("Показать рамки резкости и горизонт Vision (\(keys.v))", "Show Vision sharpness boxes and horizon (\(keys.v))")
+    }
+    func zebraOverlayHelp(isVisible: Bool) -> String {
+        if isVisible {
+            return t("Скрыть подсветку пересветов и теней (\(keys.j))", "Hide clipping zebra overlay (\(keys.j))")
+        }
+        return t("Подсветка пересветов и теней («зебра», \(keys.j))", "Highlight & shadow clipping zebra (\(keys.j))")
+    }
+    func gridOverlayHelp(isVisible: Bool) -> String {
+        if isVisible {
+            return t("Скрыть сетку третей (\(keys.g))", "Hide rule-of-thirds grid (\(keys.g))")
+        }
+        return t("Показать сетку третей (\(keys.g))", "Show rule-of-thirds grid (\(keys.g))")
+    }
+    func inspectorHelp(isVisible: Bool) -> String {
+        if isVisible {
+            return t("Скрыть инспектор EXIF и гистограмму (\(keys.i))", "Hide EXIF & histogram inspector (\(keys.i))")
+        }
+        return t("Показать инспектор EXIF и гистограмму (\(keys.i))", "Show EXIF & histogram inspector (\(keys.i))")
+    }
+    func filmstripHelp(isVisible: Bool) -> String {
+        if isVisible {
+            return t("Скрыть ленту миниатюр (\(keys.t))", "Hide filmstrip (\(keys.t))")
+        }
+        return t("Показать ленту миниатюр (\(keys.t))", "Show filmstrip (\(keys.t))")
+    }
+    var sessionSummaryHelp: String {
+        t("Открыть сводку «Итоги съёмки» по папке (⌘⇧S)", "Open folder Session Summary (⌘⇧S)")
+    }
+    var cleanModeHelp: String {
+        t("Чистый экран — скрыть панели (Tab)", "Clean mode — hide panels (Tab)")
+    }
+    var fullscreenHelp: String {
+        t("Переключить полноэкранный режим (⌘⌃F)", "Toggle fullscreen mode (⌘⌃F)")
+    }
+
+    func coachStatusLabel(for report: PhotoCoachReport) -> String {
+        let count = report.actionableFindingsCount
+        if count == 0 { return t("ОК", "OK") }
+        if language == .english {
+            return count == 1 ? "1 tip" : "\(count) tips"
+        }
+        let mod100 = abs(count) % 100
+        let mod10 = abs(count) % 10
+        let noun: String
+        if (11...14).contains(mod100) {
+            noun = "советов"
+        } else if mod10 == 1 {
+            noun = "совет"
+        } else if (2...4).contains(mod10) {
+            noun = "совета"
+        } else {
+            noun = "советов"
+        }
+        return "\(count) \(noun)"
+    }
+
+    func coachStatusHelp(for report: PhotoCoachReport) -> String {
+        let base = language == .russian ? report.summaryHeadline : englishSummaryHeadline(for: report)
+        return "\(base) — \(t("открыть инспектор", "open inspector")) (\(keys.i))"
+    }
+
+    private func englishSummaryHeadline(for report: PhotoCoachReport) -> String {
+        let count = report.actionableFindingsCount
+        if count == 0 { return "No major exposure issues found" }
+        return report.overallSeverity == .critical ? "Critical issues found (\(count))" : "Recommendations available (\(count))"
+    }
+
+    // MARK: - Filmstrip
+    func filterPillTitle(_ filter: FilmstripFilter) -> String {
+        switch filter {
+        case .all:
+            return t("Все", "All")
+        case .picks:
+            return t("★ Лучшее", "★ Picks")
+        case .issues:
+            return t("⚠ Ошибки", "⚠ Issues")
+        case .rejects:
+            return t("✕ Брак", "✕ Rejects")
+        }
+    }
+
+    func filterPillHelp(_ filter: FilmstripFilter) -> String {
+        switch filter {
+        case .all:
+            return t("Показать все кадры папки", "Show all photos in folder")
+        case .picks:
+            return t("Показать только кадры с меткой «Лучшее» (\(keys.p))", "Show only Pick-flagged photos (\(keys.p))")
+        case .issues:
+            return t("Показать только кадры с ошибками съёмки", "Show only photos with shooting issues")
+        case .rejects:
+            return t("Показать только кадры с меткой «Брак» (\(keys.x))", "Show only Reject-flagged photos (\(keys.x))")
+        }
+    }
+
+    func exportSelectedTitle(_ count: Int) -> String {
+        t("В Selected/ (\(count))", "To Selected/ (\(count))")
+    }
+    var exportSelectedHelp: String {
+        t("Скопировать лучшие кадры в подпапку Selected/ (⌘E)", "Copy picked photos to the Selected/ subfolder (⌘E)")
+    }
+    func trashRejectsTitle(_ count: Int) -> String {
+        t("Брак в Корзину (\(count))", "Trash Rejects (\(count))")
+    }
+    var trashRejectsHelp: String {
+        t("Переместить весь отмеченный брак в Корзину macOS (⌘⇧⌫)", "Move all rejected photos to macOS Trash (⌘⇧⌫)")
+    }
+    var summaryShortTitle: String { t("Итоги", "Summary") }
+
+    func emptyFilterMessage(_ filter: FilmstripFilter) -> String {
+        switch filter {
+        case .all:
+            return t("Нет фотографий", "No photos")
+        case .picks:
+            return t("Пока нет отмеченных лучших кадров (нажмите \(keys.p))", "No Pick-flagged photos yet (press \(keys.p))")
+        case .issues:
+            return t("Кадры с ошибками не найдены", "No photos with issues found")
+        case .rejects:
+            return t("Пока нет кадров, отмеченных как брак (нажмите \(keys.x))", "No Reject-flagged photos yet (press \(keys.x))")
+        }
+    }
+
+    // MARK: - Histogram
+    func histogramChannelHelp(_ channel: HistogramChannel) -> String {
+        switch channel {
+        case .all:
+            return t("Показать каналы RGB вместе с яркостью", "Show RGB channels together with luminance")
+        case .rgb:
+            return t("Показать только цветовые каналы RGB", "Show RGB color channels only")
+        case .luminance:
+            return t("Показать только яркостную гистограмму", "Show luminance histogram only")
+        }
+    }
+    var meanLumaPrefix: String { t("Ярк.", "Luma") }
+    var shadowsLabel: String { t("Тени", "Shadows") }
+    var highlightsLabel: String { t("Света", "Highlights") }
+
+    // MARK: - Inspector
+    var sectionHistogram: String { t("ГИСТОГРАММА", "HISTOGRAM") }
+    var sectionShootingParams: String { t("ПАРАМЕТРЫ СЪЁМКИ", "SHOOTING PARAMETERS") }
+    var sectionCoach: String { t("ФОТО-ТРЕНЕР", "PHOTO COACH") }
+    var sectionCameraOptics: String { t("КАМЕРА И ОПТИКА", "CAMERA & OPTICS") }
+    var sectionExposureCapture: String { t("ЭКСПОЗИЦИЯ И СЪЁМКА", "EXPOSURE & CAPTURE") }
+    var sectionFile: String { t("ФАЙЛ", "FILE") }
+    var calculatingHistogram: String { t("Расчёт гистограммы…", "Calculating histogram…") }
+    var noHistogramData: String { t("Нет данных гистограммы", "No histogram data") }
+    var noExifData: String { t("EXIF-метаданные съёмки отсутствуют", "No EXIF shooting metadata") }
+
+    var labelShutter: String { t("Выдержка", "Shutter") }
+    var labelAperture: String { t("Диафрагма", "Aperture") }
+    var labelISO: String { "ISO" }
+    var labelBias: String { t("Коррекция", "Bias") }
+    var labelCamera: String { t("Камера", "Camera") }
+    var labelLens: String { t("Объектив", "Lens") }
+    var labelFocal: String { t("Фокусное", "Focal") }
+    var labelMaxAperture: String { t("Макс. светосила", "Max Aperture") }
+    var labelProgram: String { t("Режим", "Mode") }
+    var labelMetering: String { t("Экспозамер", "Metering") }
+    var labelFlash: String { t("Вспышка", "Flash") }
+    var labelWB: String { t("Баланс белого", "White Balance") }
+    var labelCaptureDate: String { t("Дата съёмки", "Captured") }
+    var labelSubfolder: String { t("Подпапка", "Subfolder") }
+    var labelFormat: String { t("Формат", "Format") }
+    var labelResolution: String { t("Разрешение", "Resolution") }
+    var labelSize: String { t("Размер", "Size") }
+    var labelProfile: String { t("Профиль", "Profile") }
+    var labelFileName: String { t("Имя файла", "File Name") }
+    var flashFiredText: String { t("Сработала", "Fired") }
+    var flashOffText: String { t("Не сработала", "Did not fire") }
+    var wbAutoText: String { t("Авто", "Auto") }
+    var wbManualText: String { t("Ручной", "Manual") }
+
+    // MARK: - Coach
+    var cameraProfileButtonHelp: String {
+        t("Настройки камеры и языка: потолок ISO, стабилизатор, кроп-фактор, язык", "Camera & language settings: ISO ceiling, stabilization, crop factor, language")
+    }
+    var cameraProfileTitle: String { t("Профиль камеры и язык", "Camera Profile & Language") }
+    var isoCeilingTitle: String { t("Рабочий потолок ISO", "Comfortable ISO ceiling") }
+    var stabilizationTitle: String { t("Стабилизатор (IBIS / OIS)", "Stabilization (IBIS / OIS)") }
+    var stabilizationSubtitle: String { t("Добавляет +2.5 стопа запаса для статики", "Adds +2.5 stops of margin for static scenes") }
+    var cropFactorTitle: String { t("Кроп-фактор (если нет в EXIF)", "Crop factor (EXIF fallback)") }
+    var coachInsufficientData: String { t("Недостаточно данных для анализа съёмки", "Not enough data to analyze this photo") }
+    var coachCheckingVision: String { t("Проверка резкости и горизонта (Vision)…", "Checking sharpness & horizon (Vision)…") }
+    var coachAnalyzing: String { t("Анализ параметров съёмки…", "Analyzing shooting parameters…") }
+    var coachEmptyPrompt: String { t("Откройте фото для разбора ошибок и рекомендаций", "Open a photo for critique and recommendations") }
+    var coachExposureOK: String { t("Экспозиция в порядке", "Exposure looks good") }
+    var coachSubjectPrefix: String { t("Сюжет:", "Genre:") }
+    var coachSafeShutterPrefix: String { t("Порог с рук: ≤", "Handheld floor: ≤") }
+
+    func zebraInlineTitle(isVisible: Bool) -> String {
+        isVisible ? t("Скрыть зебру (\(keys.j))", "Hide zebra (\(keys.j))") : t("Показать зебру (\(keys.j))", "Show zebra (\(keys.j))")
+    }
+    var faceZoomInlineTitle: String { t("На лицо 100% (\(keys.f))", "Face 100% (\(keys.f))") }
+    func boxesInlineTitle(isVisible: Bool) -> String {
+        isVisible ? t("Скрыть (\(keys.v))", "Hide (\(keys.v))") : t("Рамки (\(keys.v))", "Boxes (\(keys.v))")
+    }
+    func horizonInlineTitle(isVisible: Bool) -> String {
+        isVisible ? t("Скрыть горизонт (\(keys.v))", "Hide horizon (\(keys.v))") : t("Горизонт (\(keys.v))", "Horizon (\(keys.v))")
+    }
+
+    // MARK: - Session Summary
+    var summaryTitle: String { t("Итоги съёмки", "Session Summary") }
+    var summaryCloseHelp: String { t("Закрыть окно «Итоги съёмки» (Esc)", "Close Session Summary (Esc)") }
+    var summaryScanning: String { t("Фоновый разбор EXIF по папке…", "Scanning folder EXIF in background…") }
+    var summaryStatFrames: String { t("Кадров", "Photos") }
+    var summaryStatIssues: String { t("С ошибками", "With Issues") }
+    var summaryStatMedianISO: String { t("Медиана ISO", "Median ISO") }
+    var summaryStatOptics: String { t("Частая оптика", "Top Optics") }
+    var summaryTopIssuesHeader: String { t("ЧАСТЫЕ ОШИБКИ ЗА СЪЁМКУ", "TOP ISSUES IN THIS SHOOT") }
+    var summaryNoIssues: String {
+        t("Повторяющихся ошибок по EXIF в этой папке не найдено. Отличная съёмка!", "No recurring EXIF issues found in this folder. Great shoot!")
+    }
+    var summaryFootnote: String {
+        t("Фоновый скан оценивает EXIF всей папки; гистограмма и Apple Vision выполняются для открытого кадра.", "Background scan evaluates EXIF across all photos; histogram and Apple Vision run for the current frame.")
+    }
+    var summaryJumpButton: String { t("Перейти", "Jump") }
+    var summaryJumpHelp: String { t("Открыть первый кадр с этой ошибкой", "Jump to the first photo with this issue") }
+    var summaryShowAllButton: String { t("Показать все кадры", "Show all photos") }
+    var summaryShowIssuesButton: String { t("Только с ошибками", "Issues only") }
+    var summaryFilterToggleHelp: String {
+        t("Переключить фильтр ленты миниатюр", "Toggle filmstrip issue filter")
+    }
+    var summaryNoData: String {
+        t("Нет данных для сводки — откройте папку с фотографиями.", "No data yet — open a folder with photos.")
+    }
+
+    // MARK: - Welcome
+    var welcomeSubtitle: String {
+        t("Перетащите фото или папку в окно,\nлибо выберите их вручную", "Drag a photo or folder into this window,\nor choose one manually")
+    }
+    var welcomeOpenButton: String { t("Открыть фото или папку", "Open Photo or Folder") }
+    var badgeNavigate: String { t("Листать", "Navigate") }
+    var badgeZoom: String { t("Зум 100%", "Zoom 100%") }
+    var badgeInspector: String { t("EXIF и гистограмма", "EXIF & Histogram") }
+    var badgeZebra: String { t("Зебра", "Zebra") }
+    var badgeGrid: String { t("Сетка", "Grid") }
+    var badgeCull: String { t("Лучшее / Брак", "Pick / Reject") }
+    var badgeFace: String { t("Лицо 100%", "Face 100%") }
+    var badgeVision: String { t("Рамки Vision", "Vision Boxes") }
+    var badgeFilmstrip: String { t("Лента", "Filmstrip") }
+    var badgeClean: String { t("Чистый экран", "Clean Mode") }
+    var doubleClickShort: String { t("2×клик", "2×click") }
+
+    // MARK: - Menus
+    var menuOpen: String { t("Открыть фото или папку…", "Open Photo or Folder…") }
+    var menuView: String { t("Вид", "View") }
+    var menuFit: String { t("Вписать в экран", "Fit to Window") }
+    var menuActualSize: String { t("Масштаб 100%", "Actual Size (100%)") }
+    var menuFaceZoom: String { t("Зум 100% на лицо / объект", "Zoom 100% to Face / Subject") }
+    func menuVisionOverlay(_ visible: Bool) -> String { visible ? t("Скрыть рамки и горизонт", "Hide Sharpness Boxes & Horizon") : t("Показать рамки и горизонт", "Show Sharpness Boxes & Horizon") }
+    var menuSessionSummary: String { t("Итоги съёмки…", "Session Summary…") }
+    func menuInspector(_ visible: Bool) -> String { visible ? t("Скрыть инспектор EXIF", "Hide EXIF Inspector") : t("Показать инспектор EXIF", "Show EXIF Inspector") }
+    func menuZebra(_ visible: Bool) -> String { visible ? t("Скрыть подсветку пересветов", "Hide Clipping Zebra") : t("Подсветка пересветов и теней", "Highlight & Shadow Zebra") }
+    func menuGrid(_ visible: Bool) -> String { visible ? t("Скрыть сетку третей", "Hide Rule of Thirds Grid") : t("Показать сетку третей", "Show Rule of Thirds Grid") }
+    func menuFilmstrip(_ visible: Bool) -> String { visible ? t("Скрыть ленту миниатюр", "Hide Filmstrip") : t("Показать ленту миниатюр", "Show Filmstrip") }
+    func menuCleanMode(_ active: Bool) -> String { active ? t("Выйти из чистого экрана", "Exit Clean Mode") : t("Чистый экран", "Clean Mode") }
+
+    var menuCulling: String { t("Отбор", "Culling") }
+    var menuMarkPick: String { t("Отметить «Лучшее» (\(keys.p))", "Flag as Pick (\(keys.p))") }
+    var menuMarkReject: String { t("Отметить «Брак» (\(keys.x))", "Flag as Reject (\(keys.x))") }
+    var menuClearFlag: String { t("Снять метку (\(keys.u))", "Clear Flag (\(keys.u))") }
+    var menuExportSelected: String { t("Скопировать лучшие в Selected/…", "Copy Picks to Selected/…") }
+    var menuTrashCurrent: String { t("Удалить текущий кадр в Корзину…", "Move Current Photo to Trash…") }
+    var menuTrashRejects: String { t("Удалить отмеченный брак в Корзину…", "Move Rejected Photos to Trash…") }
+
+    // MARK: - Toasts & Dialogs
+    var toastFlagCleared: String { t("Метка снята", "Flag cleared") }
+    var toastPicked: String { t("Лучшее", "Picked") }
+    var toastRejected: String { t("Брак", "Rejected") }
+    var dialogTrashRejectsTitle: String { t("Переместить отмеченный брак в Корзину?", "Move rejected photos to Trash?") }
+    var dialogTrashCurrentTitle: String { t("Переместить текущий кадр в Корзину?", "Move current photo to Trash?") }
+    var dialogMoveToTrash: String { t("В Корзину", "Move to Trash") }
+    var dialogCancel: String { t("Отмена", "Cancel") }
+}

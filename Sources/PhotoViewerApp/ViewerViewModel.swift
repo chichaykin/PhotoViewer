@@ -26,6 +26,7 @@ final class ViewerViewModel {
     var currentVisionResult: VisionAnalysisResult?
     var currentCoachReport: PhotoCoachReport?
     var cameraProfile: CameraProfile
+    var appLanguage: AppLanguage
     var selectedGenre: SceneGenre = .auto
     var isLoadingImage: Bool = false
     var isScanningFolder: Bool = false
@@ -57,8 +58,10 @@ final class ViewerViewModel {
     let cache = ImagePrefetchCache()
     let analysisCache = PhotoAnalysisCache()
     let cullingStore = CullingStore()
+    let keyboardLayout = KeyboardLayoutResolver()
     private let coachEngine = ExposureCoachEngine()
     private static let cameraProfileDefaultsKey = "PhotoViewer.cameraProfile"
+    private static let appLanguageDefaultsKey = "PhotoViewer.appLanguage"
     private var loadTask: Task<Void, Never>?
     private var openFolderTask: Task<Void, Never>?
     private var metadataTask: Task<Void, Never>?
@@ -76,6 +79,25 @@ final class ViewerViewModel {
         } else {
             self.cameraProfile = CameraProfile()
         }
+        if let rawLang = UserDefaults.standard.string(forKey: Self.appLanguageDefaultsKey),
+           let savedLang = AppLanguage(rawValue: rawLang) {
+            self.appLanguage = savedLang
+        } else {
+            self.appLanguage = .system
+        }
+    }
+
+    var resolvedLanguage: ResolvedLanguage {
+        appLanguage.resolve()
+    }
+
+    var strings: AppStrings {
+        AppStrings(language: resolvedLanguage, keys: keyboardLayout.labels)
+    }
+
+    func setAppLanguage(_ language: AppLanguage) {
+        appLanguage = language
+        UserDefaults.standard.set(language.rawValue, forKey: Self.appLanguageDefaultsKey)
     }
 
     func updateCameraProfile(_ profile: CameraProfile) {
@@ -282,7 +304,7 @@ final class ViewerViewModel {
     }
 
     var zoomDisplayText: String {
-        guard zoomScale > 1.01 else { return "Вписано" }
+        guard zoomScale > 1.01 else { return strings.fitZoomLabel }
         if abs(zoomScale - actualSizeScale) <= 0.05 {
             return "100%"
         }
@@ -620,13 +642,13 @@ final class ViewerViewModel {
     func setFlag(_ flag: CullingFlag, for asset: PhotoAsset) {
         if flag == .unflagged {
             cullingFlags.removeValue(forKey: asset.id)
-            showToast(icon: "tag.slash", text: "Метка снята")
+            showToast(icon: "tag.slash", text: strings.toastFlagCleared)
         } else if flag == .pick {
             cullingFlags[asset.id] = .pick
-            showToast(icon: "star.fill", text: "Лучшее")
+            showToast(icon: "star.fill", text: strings.toastPicked)
         } else {
             cullingFlags[asset.id] = .reject
-            showToast(icon: "xmark.circle.fill", text: "Брак", isWarning: true)
+            showToast(icon: "xmark.circle.fill", text: strings.toastRejected, isWarning: true)
         }
 
         if let folderURL {

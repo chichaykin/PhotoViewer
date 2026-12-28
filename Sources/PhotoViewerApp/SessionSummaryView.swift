@@ -5,11 +5,13 @@ struct SessionSummaryView: View {
     @Bindable var viewModel: ViewerViewModel
 
     var body: some View {
+        let s = viewModel.strings
+
         VStack(alignment: .leading, spacing: 18) {
             // Header
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Итоги съёмки")
+                    Text(s.summaryTitle)
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(.white)
 
@@ -30,13 +32,14 @@ struct SessionSummaryView: View {
                         .foregroundStyle(.white.opacity(0.55))
                 }
                 .buttonStyle(.plain)
+                .help(s.summaryCloseHelp)
             }
 
             if let summary = viewModel.sessionSummary {
                 if !summary.isScanComplete {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack {
-                            Text("Фоновый разбор EXIF по папке…")
+                            Text(s.summaryScanning)
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.white.opacity(0.75))
                             Spacer()
@@ -51,19 +54,19 @@ struct SessionSummaryView: View {
 
                 // 4 stat tiles
                 HStack(spacing: 10) {
-                    SummaryStatTile(label: "Кадров", value: "\(summary.totalPhotos)")
+                    SummaryStatTile(label: s.summaryStatFrames, value: "\(summary.totalPhotos)")
                     SummaryStatTile(
-                        label: "С ошибками",
+                        label: s.summaryStatIssues,
                         value: "\(summary.photosWithActionableIssues)",
                         accentColor: summary.photosWithActionableIssues > 0 ? Color.orange : Color(red: 0.22, green: 0.82, blue: 0.45)
                     )
                     SummaryStatTile(
-                        label: "Медиана ISO",
+                        label: s.summaryStatMedianISO,
                         value: summary.medianISO.map { "\($0)" } ?? "—"
                     )
                     SummaryStatTile(
-                        label: "Частая оптика",
-                        value: opticsSummaryText(summary)
+                        label: s.summaryStatOptics,
+                        value: opticsSummaryText(summary, language: s.language)
                     )
                 }
 
@@ -71,7 +74,7 @@ struct SessionSummaryView: View {
 
                 // Top issues
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("ЧАСТЫЕ ОШИБКИ ЗА СЪЁМКУ")
+                    Text(s.summaryTopIssuesHeader)
                         .font(.system(size: 10.5, weight: .bold))
                         .tracking(0.6)
                         .foregroundStyle(.white.opacity(0.48))
@@ -81,7 +84,7 @@ struct SessionSummaryView: View {
                             Image(systemName: "checkmark.seal.fill")
                                 .font(.system(size: 20))
                                 .foregroundStyle(Color(red: 0.22, green: 0.82, blue: 0.45))
-                            Text("Повторяющихся ошибок по EXIF в этой папке не найдено. Отличная съёмка!")
+                            Text(s.summaryNoIssues)
                                 .font(.system(size: 13))
                                 .foregroundStyle(.white.opacity(0.85))
                         }
@@ -93,6 +96,7 @@ struct SessionSummaryView: View {
                                     IssueRowView(
                                         issue: issue,
                                         totalPhotos: max(1, summary.scannedPhotos),
+                                        strings: s,
                                         onJump: {
                                             viewModel.selectFirstAsset(withCategory: issue.category)
                                         }
@@ -106,7 +110,7 @@ struct SessionSummaryView: View {
 
                 // Footer
                 HStack {
-                    Text("Фоновый скан оценивает EXIF всей папки; гистограмма и Apple Vision выполняются для открытого кадра.")
+                    Text(s.summaryFootnote)
                         .font(.system(size: 10.5))
                         .foregroundStyle(.white.opacity(0.48))
                         .fixedSize(horizontal: false, vertical: true)
@@ -118,13 +122,14 @@ struct SessionSummaryView: View {
                             viewModel.filmstripFilter = viewModel.filmstripFilter == .issues ? .all : .issues
                             viewModel.isSessionSummaryPresented = false
                         } label: {
-                            Text(viewModel.filmstripFilter == .issues ? "Показать все кадры" : "Только с ошибками")
+                            Text(viewModel.filmstripFilter == .issues ? s.summaryShowAllButton : s.summaryShowIssuesButton)
                         }
                         .buttonStyle(.borderedProminent)
+                        .help(s.summaryFilterToggleHelp)
                     }
                 }
             } else {
-                Text("Нет данных для сводки — откройте папку с фотографиями.")
+                Text(s.summaryNoData)
                     .font(.system(size: 13))
                     .foregroundStyle(.white.opacity(0.6))
                     .padding(.vertical, 24)
@@ -136,9 +141,10 @@ struct SessionSummaryView: View {
         .background(Color(red: 0.11, green: 0.11, blue: 0.12))
     }
 
-    private func opticsSummaryText(_ summary: SessionSummary) -> String {
+    private func opticsSummaryText(_ summary: SessionSummary, language: ResolvedLanguage) -> String {
+        let unit = language == .russian ? "мм" : "mm"
         let parts = [
-            summary.mostCommonFocalLength35mm.map { "\($0) мм" },
+            summary.mostCommonFocalLength35mm.map { "\($0) \(unit)" },
             summary.mostUsedAperture
         ].compactMap { $0 }
         return parts.isEmpty ? "—" : parts.joined(separator: " · ")
@@ -175,6 +181,7 @@ private struct SummaryStatTile: View {
 private struct IssueRowView: View {
     let issue: FolderIssueCount
     let totalPhotos: Int
+    let strings: AppStrings
     let onJump: () -> Void
 
     private var fraction: Double {
@@ -190,20 +197,21 @@ private struct IssueRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 8) {
-                Text(issue.category.localizedNameRU)
+                Text(issue.category.localizedName(in: strings.language))
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(.white)
 
                 Spacer(minLength: 0)
 
-                Text("\(issue.affectedFramesCount) из \(totalPhotos)")
+                Text(strings.t("\(issue.affectedFramesCount) из \(totalPhotos)", "\(issue.affectedFramesCount) of \(totalPhotos)"))
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.72))
 
-                Button("Перейти", action: onJump)
+                Button(strings.summaryJumpButton, action: onJump)
                     .font(.system(size: 11, weight: .semibold))
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .help(strings.summaryJumpHelp)
             }
 
             GeometryReader { geo in

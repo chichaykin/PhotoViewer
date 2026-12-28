@@ -5,6 +5,8 @@ struct TopHUDBar: View {
     @Bindable var viewModel: ViewerViewModel
 
     var body: some View {
+        let s = viewModel.strings
+
         HStack(spacing: 12) {
             // Left: folder & filename
             HStack(spacing: 8) {
@@ -49,18 +51,8 @@ struct TopHUDBar: View {
 
             // Center: dimensions, counter & coach status
             HStack(spacing: 10) {
-                if viewModel.currentFlag == .pick {
-                Image(systemName: "star.fill")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Color(red: 0.22, green: 0.85, blue: 0.48))
-            } else if viewModel.currentFlag == .reject {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Color(red: 1.0, green: 0.34, blue: 0.30))
-            }
-
-            if let report = viewModel.currentCoachReport, report.hasMetadata || !report.findings.isEmpty {
-                    CoachStatusPill(report: report) {
+                if let report = viewModel.currentCoachReport, report.hasMetadata || !report.findings.isEmpty {
+                    CoachStatusPill(report: report, strings: s) {
                         if !viewModel.isInspectorVisible {
                             withAnimation(.easeOut(duration: 0.18)) {
                                 viewModel.isInspectorVisible = true
@@ -97,7 +89,7 @@ struct TopHUDBar: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .help("Отметить «Лучшее» (P)")
+                .help(s.pickButtonHelp(isPicked: viewModel.currentFlag == .pick))
 
                 Button {
                     viewModel.toggleRejectCurrent()
@@ -114,7 +106,7 @@ struct TopHUDBar: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .help("Отметить «Брак» (X)")
+                .help(s.rejectButtonHelp(isRejected: viewModel.currentFlag == .reject))
 
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -132,16 +124,13 @@ struct TopHUDBar: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .help("Переключить Вписано ↔ 100% (Z или двойной клик)")
+                .help(s.zoomButtonHelp)
 
-                HUDIconButton(systemName: "folder", help: "Открыть фото или папку (⌘O)") {
+                HUDIconButton(systemName: "folder", help: s.openButtonHelp) {
                     viewModel.presentOpenPanel()
                 }
 
-                HUDIconButton(
-                    systemName: "viewfinder.circle",
-                    help: "Зум 100% на лицо / объект (F)"
-                ) {
+                HUDIconButton(systemName: "viewfinder.circle", help: s.faceZoomButtonHelp) {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         viewModel.zoomToPrimarySubject()
                     }
@@ -150,7 +139,7 @@ struct TopHUDBar: View {
                 HUDIconButton(
                     systemName: "person.crop.rectangle",
                     isActive: viewModel.isVisionOverlayVisible,
-                    help: "Рамки резкости и горизонт Vision (V)"
+                    help: s.visionOverlayHelp(isVisible: viewModel.isVisionOverlayVisible)
                 ) {
                     viewModel.toggleVisionOverlay()
                 }
@@ -158,7 +147,7 @@ struct TopHUDBar: View {
                 HUDIconButton(
                     systemName: "sun.max.trianglebadge.exclamationmark",
                     isActive: viewModel.isZebraOverlayVisible,
-                    help: "Подсветка пересветов и теней («зебра», J)"
+                    help: s.zebraOverlayHelp(isVisible: viewModel.isZebraOverlayVisible)
                 ) {
                     viewModel.toggleZebraOverlay()
                 }
@@ -166,7 +155,7 @@ struct TopHUDBar: View {
                 HUDIconButton(
                     systemName: "grid",
                     isActive: viewModel.isGridOverlayVisible,
-                    help: "Сетка третей (G)"
+                    help: s.gridOverlayHelp(isVisible: viewModel.isGridOverlayVisible)
                 ) {
                     viewModel.toggleGridOverlay()
                 }
@@ -174,7 +163,7 @@ struct TopHUDBar: View {
                 HUDIconButton(
                     systemName: "sidebar.right",
                     isActive: viewModel.isInspectorVisible,
-                    help: "Инспектор EXIF и гистограмма (I)"
+                    help: s.inspectorHelp(isVisible: viewModel.isInspectorVisible)
                 ) {
                     withAnimation(.easeOut(duration: 0.18)) {
                         viewModel.toggleInspector()
@@ -184,7 +173,7 @@ struct TopHUDBar: View {
                 HUDIconButton(
                     systemName: "film",
                     isActive: viewModel.isFilmstripVisible,
-                    help: "Показать / скрыть ленту миниатюр (T)"
+                    help: s.filmstripHelp(isVisible: viewModel.isFilmstripVisible)
                 ) {
                     withAnimation(.easeOut(duration: 0.18)) {
                         viewModel.toggleFilmstrip()
@@ -194,26 +183,22 @@ struct TopHUDBar: View {
                 HUDIconButton(
                     systemName: "chart.bar.doc.horizontal",
                     isActive: viewModel.isSessionSummaryPresented,
-                    help: "Итоги съёмки по папке"
+                    help: s.sessionSummaryHelp
                 ) {
                     viewModel.toggleSessionSummary()
                 }
 
-                HUDIconButton(
-                    systemName: "eye.slash",
-                    help: "Чистый экран (Tab)"
-                ) {
+                HUDIconButton(systemName: "eye.slash", help: s.cleanModeHelp) {
                     withAnimation(.easeOut(duration: 0.18)) {
                         viewModel.toggleCleanMode()
                     }
                 }
 
-                HUDIconButton(
-                    systemName: "arrow.up.left.and.arrow.down.right",
-                    help: "Полный экран (⌘⌃F)"
-                ) {
+                HUDIconButton(systemName: "arrow.up.left.and.arrow.down.right", help: s.fullscreenHelp) {
                     viewModel.toggleFullscreen()
                 }
+
+                LanguageMenuButton(viewModel: viewModel)
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -315,70 +300,80 @@ struct WelcomeEmptyView: View {
     @Bindable var viewModel: ViewerViewModel
 
     var body: some View {
-        VStack(spacing: 24) {
-            VStack(spacing: 10) {
-                Image(systemName: "camera.aperture")
-                    .font(.system(size: 52, weight: .light))
-                    .foregroundStyle(.white.opacity(0.85))
+        let s = viewModel.strings
+        let k = s.keys
 
-                Text("PhotoViewer")
-                    .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(.white)
+        ZStack(alignment: .topTrailing) {
+            VStack(spacing: 24) {
+                VStack(spacing: 10) {
+                    Image(systemName: "camera.aperture")
+                        .font(.system(size: 52, weight: .light))
+                        .foregroundStyle(.white.opacity(0.85))
 
-                Text(viewModel.statusMessage ?? "Перетащите фото или папку в окно,\nлибо выберите их вручную")
-                    .font(.system(size: 14))
-                    .foregroundStyle(.white.opacity(0.65))
-                    .multilineTextAlignment(.center)
+                    Text("PhotoViewer")
+                        .font(.system(size: 28, weight: .semibold))
+                        .foregroundStyle(.white)
+
+                    Text(viewModel.statusMessage ?? s.welcomeSubtitle)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(0.65))
+                        .multilineTextAlignment(.center)
+                }
+
+                if viewModel.isScanningFolder {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(.white.opacity(0.8))
+                        Text(s.scanningFolders)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
+                } else {
+                    Button {
+                        viewModel.presentOpenPanel()
+                    } label: {
+                        Label(s.welcomeOpenButton, systemImage: "folder.badge.plus")
+                            .font(.system(size: 14, weight: .semibold))
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 10)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .help(s.openButtonHelp)
+                }
+
+                VStack(spacing: 8) {
+                    HStack(spacing: 18) {
+                        ShortcutBadge(keys: "← →", label: s.badgeNavigate)
+                        ShortcutBadge(keys: "\(k.z) / \(s.doubleClickShort)", label: s.badgeZoom)
+                        ShortcutBadge(keys: k.i, label: s.badgeInspector)
+                        ShortcutBadge(keys: k.j, label: s.badgeZebra)
+                        ShortcutBadge(keys: k.g, label: s.badgeGrid)
+                    }
+                    HStack(spacing: 18) {
+                        ShortcutBadge(keys: "\(k.p) / \(k.x)", label: s.badgeCull)
+                        ShortcutBadge(keys: k.f, label: s.badgeFace)
+                        ShortcutBadge(keys: k.v, label: s.badgeVision)
+                        ShortcutBadge(keys: k.t, label: s.badgeFilmstrip)
+                        ShortcutBadge(keys: "Tab", label: s.badgeClean)
+                    }
+                }
+                .padding(.top, 8)
             }
+            .padding(36)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            if viewModel.isScanningFolder {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(.white.opacity(0.8))
-                    Text("Сканирование папок…")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.white.opacity(0.75))
-                }
-            } else {
-                Button {
-                    viewModel.presentOpenPanel()
-                } label: {
-                    Label("Открыть фото или папку", systemImage: "folder.badge.plus")
-                        .font(.system(size: 14, weight: .semibold))
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 10)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-            }
-
-            VStack(spacing: 8) {
-                HStack(spacing: 18) {
-                    ShortcutBadge(keys: "← →", label: "Листать")
-                    ShortcutBadge(keys: "Z / 2×клик", label: "Зум 100%")
-                    ShortcutBadge(keys: "I", label: "EXIF и гистограмма")
-                    ShortcutBadge(keys: "J", label: "Зебра")
-                    ShortcutBadge(keys: "G", label: "Сетка")
-                }
-                HStack(spacing: 18) {
-                    ShortcutBadge(keys: "P / X", label: "Лучшее / Брак")
-                    ShortcutBadge(keys: "F", label: "Лицо 100%")
-                    ShortcutBadge(keys: "V", label: "Рамки Vision")
-                    ShortcutBadge(keys: "T", label: "Лента")
-                    ShortcutBadge(keys: "Tab", label: "Чистый экран")
-                }
-            }
-            .padding(.top, 8)
+            LanguageMenuButton(viewModel: viewModel)
+                .padding(18)
         }
-        .padding(36)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black)
     }
 }
 
 struct ToastBannerView: View {
     let toast: ToastNotification
+    let strings: AppStrings
     let onReveal: (URL) -> Void
     let onDismiss: () -> Void
 
@@ -393,13 +388,14 @@ struct ToastBannerView: View {
                 .foregroundStyle(.white)
 
             if let revealURL = toast.revealURL {
-                Button("Показать в Finder") {
+                Button(strings.revealInFinder) {
                     onReveal(revealURL)
                     onDismiss()
                 }
                 .font(.system(size: 11, weight: .semibold))
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .help(strings.revealInFinderHelp)
             }
         }
         .padding(.horizontal, 14)
@@ -413,17 +409,45 @@ struct ToastBannerView: View {
     }
 }
 
+private struct LanguageMenuButton: View {
+    @Bindable var viewModel: ViewerViewModel
+
+    var body: some View {
+        let s = viewModel.strings
+
+        Menu {
+            ForEach(AppLanguage.allCases, id: \.self) { lang in
+                Button {
+                    viewModel.setAppLanguage(lang)
+                } label: {
+                    if viewModel.appLanguage == lang {
+                        Label(lang.displayName(in: s.language), systemImage: "checkmark")
+                    } else {
+                        Text(lang.displayName(in: s.language))
+                    }
+                }
+            }
+        } label: {
+            Text(s.language.shortCode)
+                .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.9))
+                .frame(width: 28, height: 24)
+                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(s.languageButtonHelp)
+    }
+}
+
 private struct CoachStatusPill: View {
     let report: PhotoCoachReport
+    let strings: AppStrings
     let action: () -> Void
 
     private var color: Color {
         coachStatusColor(for: report)
-    }
-
-    private var label: String {
-        let count = report.actionableFindingsCount
-        return count == 0 ? "ОК" : russianAdviceCount(count)
     }
 
     var body: some View {
@@ -433,7 +457,7 @@ private struct CoachStatusPill: View {
                     .fill(color)
                     .frame(width: 6.5, height: 6.5)
 
-                Text(label)
+                Text(strings.coachStatusLabel(for: report))
                     .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white.opacity(0.94))
             }
@@ -446,7 +470,7 @@ private struct CoachStatusPill: View {
             )
         }
         .buttonStyle(.plain)
-        .help(report.summaryHeadline)
+        .help(strings.coachStatusHelp(for: report))
     }
 }
 
@@ -457,22 +481,6 @@ private func coachStatusColor(for report: PhotoCoachReport) -> Color {
     return report.overallSeverity == .critical
         ? Color(red: 1.0, green: 0.30, blue: 0.26)
         : Color(red: 1.0, green: 0.68, blue: 0.20)
-}
-
-private func russianAdviceCount(_ count: Int) -> String {
-    let mod100 = abs(count) % 100
-    let mod10 = abs(count) % 10
-    let noun: String
-    if (11...14).contains(mod100) {
-        noun = "советов"
-    } else if mod10 == 1 {
-        noun = "совет"
-    } else if (2...4).contains(mod10) {
-        noun = "совета"
-    } else {
-        noun = "советов"
-    }
-    return "\(count) \(noun)"
 }
 
 private struct HUDIconButton: View {

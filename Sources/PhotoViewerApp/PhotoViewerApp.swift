@@ -1,3 +1,4 @@
+import PhotoCoachCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -7,6 +8,8 @@ struct PhotoViewerApp: App {
     @State private var viewModel = ViewerViewModel()
 
     var body: some Scene {
+        let s = viewModel.strings
+
         WindowGroup {
             ViewerRootView(viewModel: viewModel)
                 .preferredColorScheme(.dark)
@@ -16,21 +19,21 @@ struct PhotoViewerApp: App {
         .defaultSize(width: 1280, height: 800)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Открыть фото или папку…") {
+                Button(s.menuOpen) {
                     viewModel.presentOpenPanel()
                 }
                 .keyboardShortcut("o", modifiers: .command)
             }
 
-            CommandMenu("Вид") {
-                Button("Вписать в экран") {
+            CommandMenu(s.menuView) {
+                Button(s.menuFit) {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         viewModel.resetZoom()
                     }
                 }
                 .keyboardShortcut("0", modifiers: .command)
 
-                Button("Масштаб 100%") {
+                Button(s.menuActualSize) {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         viewModel.zoomToActualSize()
                     }
@@ -39,77 +42,93 @@ struct PhotoViewerApp: App {
 
                 Divider()
 
-                Button(viewModel.isInspectorVisible ? "Скрыть инспектор EXIF" : "Показать инспектор EXIF") {
+                Button(s.menuInspector(viewModel.isInspectorVisible)) {
                     withAnimation(.easeOut(duration: 0.18)) {
                         viewModel.toggleInspector()
                     }
                 }
                 .keyboardShortcut("i", modifiers: .command)
 
-                Button(viewModel.isZebraOverlayVisible ? "Скрыть подсветку пересветов" : "Подсветка пересветов и теней") {
+                Button(s.menuZebra(viewModel.isZebraOverlayVisible)) {
                     viewModel.toggleZebraOverlay()
                 }
                 .keyboardShortcut("j", modifiers: .command)
 
-                Button(viewModel.isGridOverlayVisible ? "Скрыть сетку третей" : "Показать сетку третей") {
+                Button(s.menuGrid(viewModel.isGridOverlayVisible)) {
                     viewModel.toggleGridOverlay()
                 }
                 .keyboardShortcut("g", modifiers: .command)
 
                 Divider()
 
-                Button("Зум 100% на лицо / объект") {
+                Button(s.menuFaceZoom) {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         viewModel.zoomToPrimarySubject()
                     }
                 }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
 
-                Button(viewModel.isVisionOverlayVisible ? "Скрыть рамки и горизонт" : "Показать рамки и горизонт") {
+                Button(s.menuVisionOverlay(viewModel.isVisionOverlayVisible)) {
                     viewModel.toggleVisionOverlay()
                 }
                 .keyboardShortcut("v", modifiers: [.command, .shift])
 
-                Button("Итоги съёмки…") {
+                Button(s.menuSessionSummary) {
                     viewModel.isSessionSummaryPresented = true
                 }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
 
                 Divider()
 
-                Button(viewModel.isFilmstripVisible ? "Скрыть ленту миниатюр" : "Показать ленту миниатюр") {
+                Button(s.menuFilmstrip(viewModel.isFilmstripVisible)) {
                     withAnimation(.easeOut(duration: 0.18)) {
                         viewModel.toggleFilmstrip()
                     }
                 }
                 .keyboardShortcut("t", modifiers: .command)
 
-                Button(viewModel.isCleanMode ? "Выйти из чистого экрана" : "Чистый экран") {
+                Button(s.menuCleanMode(viewModel.isCleanMode)) {
                     withAnimation(.easeOut(duration: 0.18)) {
                         viewModel.toggleCleanMode()
                     }
                 }
+
+                Divider()
+
+                Menu(s.languageMenuTitle) {
+                    ForEach(AppLanguage.allCases, id: \.self) { lang in
+                        Button {
+                            viewModel.setAppLanguage(lang)
+                        } label: {
+                            if viewModel.appLanguage == lang {
+                                Label(lang.displayName(in: s.language), systemImage: "checkmark")
+                            } else {
+                                Text(lang.displayName(in: s.language))
+                            }
+                        }
+                    }
+                }
             }
 
-            CommandMenu("Отбор") {
-                Button("Отметить «Лучшее» (P)") {
+            CommandMenu(s.menuCulling) {
+                Button(s.menuMarkPick) {
                     viewModel.togglePickCurrent()
                 }
                 .disabled(!viewModel.hasAssets)
 
-                Button("Отметить «Брак» (X)") {
+                Button(s.menuMarkReject) {
                     viewModel.toggleRejectCurrent()
                 }
                 .disabled(!viewModel.hasAssets)
 
-                Button("Снять метку (U)") {
+                Button(s.menuClearFlag) {
                     viewModel.clearFlagCurrent()
                 }
                 .disabled(!viewModel.hasAssets || viewModel.currentFlag == .unflagged)
 
                 Divider()
 
-                Button("Скопировать лучшие в Selected/…") {
+                Button(s.menuExportSelected) {
                     viewModel.exportPickedAssetsToSelected()
                 }
                 .keyboardShortcut("e", modifiers: .command)
@@ -117,13 +136,13 @@ struct PhotoViewerApp: App {
 
                 Divider()
 
-                Button("Удалить текущий кадр в Корзину…") {
+                Button(s.menuTrashCurrent) {
                     viewModel.requestTrashCurrent()
                 }
                 .keyboardShortcut(.delete, modifiers: .command)
                 .disabled(!viewModel.hasAssets)
 
-                Button("Удалить отмеченный брак в Корзину…") {
+                Button(s.menuTrashRejects) {
                     viewModel.requestTrashRejected()
                 }
                 .keyboardShortcut(.delete, modifiers: [.command, .shift])
@@ -139,6 +158,8 @@ private struct ViewerRootView: View {
     @State private var isDropTargeted = false
 
     var body: some View {
+        let s = viewModel.strings
+
         ZStack {
             Color.black.ignoresSafeArea()
 
@@ -154,6 +175,7 @@ private struct ViewerRootView: View {
                     if let toast = viewModel.activeToast {
                         ToastBannerView(
                             toast: toast,
+                            strings: s,
                             onReveal: { url in
                                 viewModel.revealInFinder(url)
                             },
@@ -205,31 +227,41 @@ private struct ViewerRootView: View {
             SessionSummaryView(viewModel: viewModel)
         }
         .confirmationDialog(
-            "Переместить отмеченный брак в Корзину?",
+            s.dialogTrashRejectsTitle,
             isPresented: $viewModel.isConfirmTrashRejectsPresented,
             titleVisibility: .visible
         ) {
-            Button("В Корзину (\(viewModel.rejectedFilesTotalCount) ф.)", role: .destructive) {
+            Button("\(s.dialogMoveToTrash) (\(viewModel.rejectedFilesTotalCount))", role: .destructive) {
                 viewModel.confirmTrashRejected()
             }
-            Button("Отмена", role: .cancel) {}
+            Button(s.dialogCancel, role: .cancel) {}
         } message: {
-            Text("Будет перемещено кадров: \(viewModel.rejectsCount) (файлов с учётом пар RAW+JPEG: \(viewModel.rejectedFilesTotalCount)). Их можно будет восстановить из Корзины macOS.")
+            Text(
+                s.t(
+                    "Будет перемещено кадров: \(viewModel.rejectsCount) (файлов с учётом пар RAW+JPEG: \(viewModel.rejectedFilesTotalCount)). Их можно будет восстановить из Корзины macOS.",
+                    "Photos to trash: \(viewModel.rejectsCount) (files including RAW+JPEG pairs: \(viewModel.rejectedFilesTotalCount)). You can restore them from macOS Trash."
+                )
+            )
         }
         .confirmationDialog(
-            "Переместить текущий кадр в Корзину?",
+            s.dialogTrashCurrentTitle,
             isPresented: $viewModel.isConfirmTrashCurrentPresented,
             titleVisibility: .visible
         ) {
-            Button("В Корзину", role: .destructive) {
+            Button(s.dialogMoveToTrash, role: .destructive) {
                 viewModel.confirmTrashCurrent()
             }
-            Button("Отмена", role: .cancel) {}
+            Button(s.dialogCancel, role: .cancel) {}
         } message: {
             if let asset = viewModel.currentAsset {
-                Text("«\(asset.displayName)» (файлов: \(asset.allFileURLs.count)) будет перемещён в Корзину macOS.")
+                Text(
+                    s.t(
+                        "«\(asset.displayName)» (файлов: \(asset.allFileURLs.count)) будет перемещён в Корзину macOS.",
+                        "“\(asset.displayName)” (files: \(asset.allFileURLs.count)) will be moved to macOS Trash."
+                    )
+                )
             } else {
-                Text("Кадр будет перемещён в Корзину macOS.")
+                Text(s.t("Кадр будет перемещён в Корзину macOS.", "The photo will be moved to macOS Trash."))
             }
         }
         .onAppear {

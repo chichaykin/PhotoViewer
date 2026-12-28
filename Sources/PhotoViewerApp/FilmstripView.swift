@@ -6,40 +6,46 @@ struct FilmstripView: View {
     @Bindable var viewModel: ViewerViewModel
 
     var body: some View {
+        let s = viewModel.strings
+
         VStack(spacing: 0) {
             // Top compact filter & culling actions bar
             HStack(spacing: 6) {
                 FilmstripFilterPill(
-                    title: "Все",
+                    title: s.filterPillTitle(.all),
                     count: viewModel.assets.count,
-                    isSelected: viewModel.filmstripFilter == .all
+                    isSelected: viewModel.filmstripFilter == .all,
+                    helpText: s.filterPillHelp(.all)
                 ) {
                     viewModel.filmstripFilter = .all
                 }
 
                 FilmstripFilterPill(
-                    title: "★ Лучшее",
+                    title: s.filterPillTitle(.picks),
                     count: viewModel.picksCount,
                     accent: Color(red: 0.22, green: 0.85, blue: 0.48),
-                    isSelected: viewModel.filmstripFilter == .picks
+                    isSelected: viewModel.filmstripFilter == .picks,
+                    helpText: s.filterPillHelp(.picks)
                 ) {
                     viewModel.filmstripFilter = viewModel.filmstripFilter == .picks ? .all : .picks
                 }
 
                 FilmstripFilterPill(
-                    title: "⚠ Ошибки",
+                    title: s.filterPillTitle(.issues),
                     count: viewModel.folderIssueCount,
                     accent: Color(red: 1.0, green: 0.68, blue: 0.20),
-                    isSelected: viewModel.filmstripFilter == .issues
+                    isSelected: viewModel.filmstripFilter == .issues,
+                    helpText: s.filterPillHelp(.issues)
                 ) {
                     viewModel.filmstripFilter = viewModel.filmstripFilter == .issues ? .all : .issues
                 }
 
                 FilmstripFilterPill(
-                    title: "✕ Брак",
+                    title: s.filterPillTitle(.rejects),
                     count: viewModel.rejectsCount,
                     accent: Color(red: 1.0, green: 0.30, blue: 0.26),
-                    isSelected: viewModel.filmstripFilter == .rejects
+                    isSelected: viewModel.filmstripFilter == .rejects,
+                    helpText: s.filterPillHelp(.rejects)
                 ) {
                     viewModel.filmstripFilter = viewModel.filmstripFilter == .rejects ? .all : .rejects
                 }
@@ -53,7 +59,7 @@ struct FilmstripView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "folder.badge.checkmark")
                                 .font(.system(size: 10.5))
-                            Text("В Selected/ (\(viewModel.picksCount))")
+                            Text(s.exportSelectedTitle(viewModel.picksCount))
                                 .font(.system(size: 10.5, weight: .semibold))
                         }
                         .foregroundStyle(Color(red: 0.22, green: 0.85, blue: 0.48))
@@ -62,7 +68,7 @@ struct FilmstripView: View {
                         .background(Color(red: 0.22, green: 0.85, blue: 0.48).opacity(0.16), in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .help("Скопировать лучшие кадры в подпапку Selected/ (⌘E)")
+                    .help(s.exportSelectedHelp)
                 }
 
                 if viewModel.rejectsCount > 0 {
@@ -72,7 +78,7 @@ struct FilmstripView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "trash")
                                 .font(.system(size: 10.5))
-                            Text("Брак в Корзину (\(viewModel.rejectsCount))")
+                            Text(s.trashRejectsTitle(viewModel.rejectsCount))
                                 .font(.system(size: 10.5, weight: .semibold))
                         }
                         .foregroundStyle(Color(red: 1.0, green: 0.38, blue: 0.34))
@@ -81,7 +87,7 @@ struct FilmstripView: View {
                         .background(Color(red: 1.0, green: 0.30, blue: 0.26).opacity(0.16), in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .help("Переместить весь отмеченный брак в Корзину macOS (⌘⇧⌫)")
+                    .help(s.trashRejectsHelp)
                 }
 
                 Button {
@@ -90,7 +96,7 @@ struct FilmstripView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "chart.bar.doc.horizontal")
                             .font(.system(size: 10.5))
-                        Text("Итоги")
+                        Text(s.summaryShortTitle)
                             .font(.system(size: 10.5, weight: .semibold))
                     }
                     .foregroundStyle(.white.opacity(0.88))
@@ -99,7 +105,7 @@ struct FilmstripView: View {
                     .background(.white.opacity(0.1), in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .help("Открыть сводку «Итоги съёмки» (⌘⇧S)")
+                .help(s.sessionSummaryHelp)
             }
             .padding(.horizontal, 12)
             .padding(.top, 7)
@@ -160,16 +166,7 @@ struct FilmstripView: View {
     }
 
     private var emptyFilterMessage: String {
-        switch viewModel.filmstripFilter {
-        case .all:
-            return "Нет фотографий"
-        case .picks:
-            return "Пока нет отмеченных лучших кадров (нажмите P)"
-        case .issues:
-            return "Кадры с ошибками не найдены"
-        case .rejects:
-            return "Пока нет кадров, отмеченных как брак (нажмите X)"
-        }
+        viewModel.strings.emptyFilterMessage(viewModel.filmstripFilter)
     }
 
     private func scrollToSelection(index: Int, proxy: ScrollViewProxy, animated: Bool) {
@@ -190,6 +187,7 @@ private struct FilmstripFilterPill: View {
     let count: Int
     var accent: Color = .white
     let isSelected: Bool
+    let helpText: String
     let action: () -> Void
 
     var body: some View {
@@ -210,6 +208,7 @@ private struct FilmstripFilterPill: View {
             )
         }
         .buttonStyle(.plain)
+        .help(helpText)
     }
 }
 

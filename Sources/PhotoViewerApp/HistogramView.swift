@@ -5,6 +5,7 @@ struct HistogramView: View {
     let histogram: HistogramData
     @Binding var selectedChannel: HistogramChannel
     let isZebraActive: Bool
+    let strings: AppStrings
     let onToggleZebra: () -> Void
 
     var body: some View {
@@ -15,7 +16,7 @@ struct HistogramView: View {
                     Button {
                         selectedChannel = channel
                     } label: {
-                        Text(channel.localizedNameRU)
+                        Text(channel.localizedName(in: strings.language))
                             .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
                             .foregroundStyle(isSelected ? .black : .white.opacity(0.75))
                             .padding(.horizontal, 8)
@@ -26,11 +27,12 @@ struct HistogramView: View {
                             )
                     }
                     .buttonStyle(.plain)
+                    .help(strings.histogramChannelHelp(channel))
                 }
 
                 Spacer(minLength: 0)
 
-                Text(String(format: "Ярк. %d%%", Int((histogram.meanLuminance * 100.0).rounded())))
+                Text(String(format: "%@ %d%%", strings.meanLumaPrefix, Int((histogram.meanLuminance * 100.0).rounded())))
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.55))
             }
@@ -46,9 +48,10 @@ struct HistogramView: View {
             HStack(spacing: 8) {
                 ClippingBadgeButton(
                     dotColor: Color(red: 0.25, green: 0.58, blue: 1.0),
-                    label: "Тени",
+                    label: strings.shadowsLabel,
                     percent: histogram.shadowClippingPercent,
                     isActive: isZebraActive,
+                    helpText: strings.zebraOverlayHelp(isVisible: isZebraActive),
                     action: onToggleZebra
                 )
 
@@ -56,9 +59,10 @@ struct HistogramView: View {
 
                 ClippingBadgeButton(
                     dotColor: Color(red: 1.0, green: 0.28, blue: 0.24),
-                    label: "Света",
+                    label: strings.highlightsLabel,
                     percent: histogram.highlightClippingPercent,
                     isActive: isZebraActive,
+                    helpText: strings.zebraOverlayHelp(isVisible: isZebraActive),
                     action: onToggleZebra
                 )
             }
@@ -159,6 +163,7 @@ private struct ClippingBadgeButton: View {
     let label: String
     let percent: Double
     let isActive: Bool
+    let helpText: String
     let action: () -> Void
 
     private var isWarning: Bool {
@@ -188,6 +193,6 @@ private struct ClippingBadgeButton: View {
             )
         }
         .buttonStyle(.plain)
-        .help("Показать / скрыть подсветку пересветов и теней («зебра», J)")
+        .help(helpText)
     }
 }

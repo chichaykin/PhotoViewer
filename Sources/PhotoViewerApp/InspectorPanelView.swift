@@ -5,9 +5,17 @@ import SwiftUI
 struct InspectorPanelView: View {
     @Bindable var viewModel: ViewerViewModel
 
-    private static let captureDateFormatter: DateFormatter = {
+    private static let captureDateFormatterRU: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "ru_RU")
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .medium
+        return formatter
+    }()
+
+    private static let captureDateFormatterEN: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US")
         formatter.dateStyle = .medium
         formatter.timeStyle = .medium
         return formatter
@@ -20,15 +28,18 @@ struct InspectorPanelView: View {
     }()
 
     var body: some View {
+        let s = viewModel.strings
+
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
                 // 1. Histogram
-                InspectorSection(title: "ГИСТОГРАММА") {
+                InspectorSection(title: s.sectionHistogram) {
                     if let result = viewModel.currentHistogramResult {
                         HistogramView(
                             histogram: result.histogram,
                             selectedChannel: $viewModel.histogramChannel,
                             isZebraActive: viewModel.isZebraOverlayVisible,
+                            strings: s,
                             onToggleZebra: {
                                 viewModel.toggleZebraOverlay()
                             }
@@ -38,13 +49,13 @@ struct InspectorPanelView: View {
                             ProgressView()
                                 .controlSize(.small)
                                 .tint(.white.opacity(0.7))
-                            Text("Расчёт гистограммы…")
+                            Text(s.calculatingHistogram)
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.white.opacity(0.6))
                         }
                         .frame(maxWidth: .infinity, minHeight: 72, alignment: .center)
                     } else {
-                        Text("Нет данных гистограммы")
+                        Text(s.noHistogramData)
                             .font(.system(size: 11.5))
                             .foregroundStyle(.white.opacity(0.5))
                             .frame(maxWidth: .infinity, minHeight: 48, alignment: .center)
@@ -55,19 +66,19 @@ struct InspectorPanelView: View {
 
                 // 2. Exposure Triangle
                 let metadata = viewModel.currentMetadata
-                InspectorSection(title: "ПАРАМЕТРЫ СЪЁМКИ") {
+                InspectorSection(title: s.sectionShootingParams) {
                     if let metadata, metadata.hasShootingMetadata {
                         LazyVGrid(columns: [
                             GridItem(.flexible(), spacing: 8),
                             GridItem(.flexible(), spacing: 8)
                         ], spacing: 8) {
-                            ExposureTile(label: "Выдержка", value: metadata.formattedShutterSpeed ?? "—", systemImage: "timer")
-                            ExposureTile(label: "Диафрагма", value: metadata.formattedAperture ?? "—", systemImage: "camera.aperture")
-                            ExposureTile(label: "ISO", value: metadata.iso.map { "\($0)" } ?? "—", systemImage: "gauge.with.dots.needle.67percent")
-                            ExposureTile(label: "Коррекция", value: metadata.formattedExposureBias ?? "—", systemImage: "plusminus")
+                            ExposureTile(label: s.labelShutter, value: metadata.formattedShutterSpeed ?? "—", systemImage: "timer")
+                            ExposureTile(label: s.labelAperture, value: metadata.formattedAperture ?? "—", systemImage: "camera.aperture")
+                            ExposureTile(label: s.labelISO, value: metadata.iso.map { "\($0)" } ?? "—", systemImage: "gauge.with.dots.needle.67percent")
+                            ExposureTile(label: s.labelBias, value: metadata.formattedExposureBias ?? "—", systemImage: "plusminus")
                         }
                     } else {
-                        Text("EXIF-метаданные съёмки отсутствуют")
+                        Text(s.noExifData)
                             .font(.system(size: 11.5))
                             .foregroundStyle(.white.opacity(0.5))
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -83,41 +94,41 @@ struct InspectorPanelView: View {
                     // 4. Camera & Optics
                     if metadata.cameraDisplayName != nil || metadata.lensModel != nil || metadata.formattedFocalLength != nil || metadata.formattedMaxAperture != nil {
                         Divider().overlay(.white.opacity(0.1))
-                        InspectorSection(title: "КАМЕРА И ОПТИКА") {
-                            InspectorRow(label: "Камера", value: metadata.cameraDisplayName)
-                            InspectorRow(label: "Объектив", value: metadata.lensModel)
-                            InspectorRow(label: "Фокусное", value: metadata.formattedFocalLength)
-                            InspectorRow(label: "Макс. светосила", value: metadata.formattedMaxAperture)
+                        InspectorSection(title: s.sectionCameraOptics) {
+                            InspectorRow(label: s.labelCamera, value: metadata.cameraDisplayName)
+                            InspectorRow(label: s.labelLens, value: metadata.lensModel)
+                            InspectorRow(label: s.labelFocal, value: metadata.formattedFocalLength)
+                            InspectorRow(label: s.labelMaxAperture, value: metadata.formattedMaxAperture)
                         }
                     }
 
-                    // 4. Exposure Details
+                    // 5. Exposure Details
                     if metadata.exposureProgram != nil || metadata.meteringMode != nil || metadata.flashFired != nil || metadata.whiteBalanceAuto != nil || metadata.captureDate != nil {
                         Divider().overlay(.white.opacity(0.1))
-                        InspectorSection(title: "ЭКСПОЗИЦИЯ И СЪЁМКА") {
-                            InspectorRow(label: "Режим", value: metadata.exposureProgram?.localizedNameRU)
-                            InspectorRow(label: "Экспозамер", value: metadata.meteringMode?.localizedNameRU)
-                            InspectorRow(label: "Вспышка", value: metadata.flashFired.map { $0 ? "Сработала" : "Не сработала" })
-                            InspectorRow(label: "Баланс белого", value: metadata.whiteBalanceAuto.map { $0 ? "Авто" : "Ручной" })
-                            InspectorRow(label: "Дата съёмки", value: metadata.captureDate.map { Self.captureDateFormatter.string(from: $0) })
+                        InspectorSection(title: s.sectionExposureCapture) {
+                            InspectorRow(label: s.labelProgram, value: metadata.exposureProgram?.localizedName(in: s.language))
+                            InspectorRow(label: s.labelMetering, value: metadata.meteringMode?.localizedName(in: s.language))
+                            InspectorRow(label: s.labelFlash, value: metadata.flashFired.map { $0 ? s.flashFiredText : s.flashOffText })
+                            InspectorRow(label: s.labelWB, value: metadata.whiteBalanceAuto.map { $0 ? s.wbAutoText : s.wbManualText })
+                            InspectorRow(label: s.labelCaptureDate, value: metadata.captureDate.map { dateFormatter(for: s.language).string(from: $0) })
                         }
                     }
                 }
 
-                // 5. File Info
+                // 6. File Info
                 if let asset = viewModel.currentAsset {
                     Divider().overlay(.white.opacity(0.1))
-                    InspectorSection(title: "ФАЙЛ") {
-                        InspectorRow(label: "Подпапка", value: viewModel.currentRelativeSubfolderPath)
-                        InspectorRow(label: "Формат", value: asset.badgeLabel)
-                        InspectorRow(label: "Разрешение", value: resolutionSummary(metadata: metadata))
-                        InspectorRow(label: "Размер", value: Self.byteCountFormatter.string(fromByteCount: asset.fileSizeBytes))
-                        InspectorRow(label: "Профиль", value: metadata?.colorProfileName)
+                    InspectorSection(title: s.sectionFile) {
+                        InspectorRow(label: s.labelSubfolder, value: viewModel.currentRelativeSubfolderPath)
+                        InspectorRow(label: s.labelFormat, value: asset.badgeLabel)
+                        InspectorRow(label: s.labelResolution, value: resolutionSummary(metadata: metadata))
+                        InspectorRow(label: s.labelSize, value: Self.byteCountFormatter.string(fromByteCount: asset.fileSizeBytes))
+                        InspectorRow(label: s.labelProfile, value: metadata?.colorProfileName)
                         if asset.isPairedRawAndJpeg {
                             InspectorRow(label: "JPEG/HEIC", value: asset.jpegURL?.lastPathComponent)
                             InspectorRow(label: "RAW", value: asset.rawURL?.lastPathComponent)
                         } else {
-                            InspectorRow(label: "Имя файла", value: asset.displayURL.lastPathComponent)
+                            InspectorRow(label: s.labelFileName, value: asset.displayURL.lastPathComponent)
                         }
                     }
                 }
@@ -131,6 +142,10 @@ struct InspectorPanelView: View {
                 .strokeBorder(.white.opacity(0.14), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.45), radius: 18, y: 6)
+    }
+
+    private func dateFormatter(for language: ResolvedLanguage) -> DateFormatter {
+        language == .russian ? Self.captureDateFormatterRU : Self.captureDateFormatterEN
     }
 
     private func resolutionSummary(metadata: PhotoMetadata?) -> String? {
