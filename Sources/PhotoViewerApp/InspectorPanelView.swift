@@ -75,8 +75,12 @@ struct InspectorPanelView: View {
                     }
                 }
 
+                // 3. Photo Coach
+                Divider().overlay(.white.opacity(0.1))
+                CoachSectionView(viewModel: viewModel)
+
                 if let metadata, metadata.hasShootingMetadata {
-                    // 3. Camera & Optics
+                    // 4. Camera & Optics
                     if metadata.cameraDisplayName != nil || metadata.lensModel != nil || metadata.formattedFocalLength != nil || metadata.formattedMaxAperture != nil {
                         Divider().overlay(.white.opacity(0.1))
                         InspectorSection(title: "КАМЕРА И ОПТИКА") {
@@ -119,7 +123,7 @@ struct InspectorPanelView: View {
             }
             .padding(14)
         }
-        .frame(width: 300)
+        .frame(width: 324)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)

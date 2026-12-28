@@ -15,6 +15,9 @@ final class ViewerViewModel {
     var currentDecoded: DecodedImageResult?
     var currentMetadata: PhotoMetadata?
     var currentHistogramResult: HistogramAnalysisResult?
+    var currentCoachReport: PhotoCoachReport?
+    var cameraProfile: CameraProfile
+    var selectedGenre: SceneGenre = .auto
     var isLoadingImage: Bool = false
     var isLoadingHistogram: Bool = false
     var isFilmstripVisible: Bool = true
@@ -33,9 +36,47 @@ final class ViewerViewModel {
 
     let cache = ImagePrefetchCache()
     let analysisCache = PhotoAnalysisCache()
+    private let coachEngine = ExposureCoachEngine()
+    private static let cameraProfileDefaultsKey = "PhotoViewer.cameraProfile"
     private var loadTask: Task<Void, Never>?
     private var metadataTask: Task<Void, Never>?
     private var histogramTask: Task<Void, Never>?
+
+    init() {
+        if let data = UserDefaults.standard.data(forKey: Self.cameraProfileDefaultsKey),
+           let decoded = try? JSONDecoder().decode(CameraProfile.self, from: data) {
+            self.cameraProfile = decoded
+        } else {
+            self.cameraProfile = CameraProfile()
+        }
+    }
+
+    func updateCameraProfile(_ profile: CameraProfile) {
+        cameraProfile = profile
+        if let data = try? JSONEncoder().encode(profile) {
+            UserDefaults.standard.set(data, forKey: Self.cameraProfileDefaultsKey)
+        }
+        recomputeCoachReport()
+    }
+
+    func setGenre(_ genre: SceneGenre) {
+        guard selectedGenre != genre else { return }
+        selectedGenre = genre
+        recomputeCoachReport()
+    }
+
+    func recomputeCoachReport() {
+        guard currentMetadata != nil || currentHistogramResult != nil else {
+            currentCoachReport = nil
+            return
+        }
+        currentCoachReport = coachEngine.analyze(
+            metadata: currentMetadata ?? PhotoMetadata(),
+            histogram: currentHistogramResult?.histogram,
+            profile: cameraProfile,
+            genre: selectedGenre
+        )
+    }
 
     var currentAsset: PhotoAsset? {
         guard assets.indices.contains(selectedIndex) else { return nil }
@@ -128,6 +169,7 @@ final class ViewerViewModel {
             currentDecoded = nil
             currentMetadata = nil
             currentHistogramResult = nil
+            currentCoachReport = nil
             isLoadingHistogram = false
             resetZoom(animated: false)
 
@@ -186,6 +228,7 @@ final class ViewerViewModel {
         histogramTask?.cancel()
         currentMetadata = nil
         currentHistogramResult = nil
+        currentCoachReport = nil
         isLoadingHistogram = false
 
         let asset = assets[clamped]
@@ -198,6 +241,7 @@ final class ViewerViewModel {
             let metadata = await self.analysisCache.metadata(for: asset)
             guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
             self.currentMetadata = metadata
+            self.recomputeCoachReport()
         }
 
         isLoadingImage = true
@@ -236,12 +280,14 @@ final class ViewerViewModel {
                 guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
                 self.currentHistogramResult = cached
                 self.isLoadingHistogram = false
+                self.recomputeCoachReport()
                 return
             }
             let result = await self.analysisCache.histogram(for: assetID, image: image)
             guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
             self.currentHistogramResult = result
             self.isLoadingHistogram = false
+            self.recomputeCoachReport()
         }
     }
 

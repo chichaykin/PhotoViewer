@@ -1,3 +1,4 @@
+import PhotoCoachCore
 import SwiftUI
 
 struct TopHUDBar: View {
@@ -36,17 +37,19 @@ struct TopHUDBar: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Center: dimensions & counter
+            // Center: dimensions, counter & coach status
             HStack(spacing: 10) {
-                if let exposureLine = viewModel.currentMetadata?.compactExposureLine {
-                Text("•")
-                    .foregroundStyle(.white.opacity(0.3))
-                Text(exposureLine)
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.92))
-            }
+                if let report = viewModel.currentCoachReport, report.hasMetadata || !report.findings.isEmpty {
+                    CoachStatusPill(report: report) {
+                        if !viewModel.isInspectorVisible {
+                            withAnimation(.easeOut(duration: 0.18)) {
+                                viewModel.isInspectorVisible = true
+                            }
+                        }
+                    }
+                }
 
-            if let dimensions = viewModel.dimensionsText {
+                if let dimensions = viewModel.dimensionsText {
                     Text(dimensions)
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.68))
@@ -153,6 +156,12 @@ struct CleanModePill: View {
 
     var body: some View {
         HStack(spacing: 10) {
+            if let report = viewModel.currentCoachReport, report.hasMetadata || !report.findings.isEmpty {
+                Circle()
+                    .fill(coachStatusColor(for: report))
+                    .frame(width: 7, height: 7)
+            }
+
             if let asset = viewModel.currentAsset {
                 Text(asset.displayName)
                     .font(.system(size: 12, weight: .semibold))
@@ -264,6 +273,68 @@ struct WelcomeEmptyView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black)
     }
+}
+
+private struct CoachStatusPill: View {
+    let report: PhotoCoachReport
+    let action: () -> Void
+
+    private var color: Color {
+        coachStatusColor(for: report)
+    }
+
+    private var label: String {
+        let count = report.actionableFindingsCount
+        return count == 0 ? "ОК" : russianAdviceCount(count)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(color)
+                    .frame(width: 6.5, height: 6.5)
+
+                Text(label)
+                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.94))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.18), in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(color.opacity(0.38), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .help(report.summaryHeadline)
+    }
+}
+
+private func coachStatusColor(for report: PhotoCoachReport) -> Color {
+    if report.actionableFindingsCount == 0 {
+        return Color(red: 0.22, green: 0.82, blue: 0.45)
+    }
+    return report.overallSeverity == .critical
+        ? Color(red: 1.0, green: 0.30, blue: 0.26)
+        : Color(red: 1.0, green: 0.68, blue: 0.20)
+}
+
+private func russianAdviceCount(_ count: Int) -> String {
+    let mod100 = abs(count) % 100
+    let mod10 = abs(count) % 10
+    let noun: String
+    if (11...14).contains(mod100) {
+        noun = "советов"
+    } else if mod10 == 1 {
+        noun = "совет"
+    } else if (2...4).contains(mod10) {
+        noun = "совета"
+    } else {
+        noun = "советов"
+    }
+    return "\(count) \(noun)"
 }
 
 private struct HUDIconButton: View {
