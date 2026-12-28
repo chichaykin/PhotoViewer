@@ -39,6 +39,25 @@ struct PhotoViewerApp: App {
 
                 Divider()
 
+                Button(viewModel.isInspectorVisible ? "Скрыть инспектор EXIF" : "Показать инспектор EXIF") {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        viewModel.toggleInspector()
+                    }
+                }
+                .keyboardShortcut("i", modifiers: .command)
+
+                Button(viewModel.isZebraOverlayVisible ? "Скрыть подсветку пересветов" : "Подсветка пересветов и теней") {
+                    viewModel.toggleZebraOverlay()
+                }
+                .keyboardShortcut("j", modifiers: .command)
+
+                Button(viewModel.isGridOverlayVisible ? "Скрыть сетку третей" : "Показать сетку третей") {
+                    viewModel.toggleGridOverlay()
+                }
+                .keyboardShortcut("g", modifiers: .command)
+
+                Divider()
+
                 Button(viewModel.isFilmstripVisible ? "Скрыть ленту миниатюр" : "Показать ленту миниатюр") {
                     withAnimation(.easeOut(duration: 0.18)) {
                         viewModel.toggleFilmstrip()
@@ -74,7 +93,17 @@ private struct ViewerRootView: View {
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
 
-                    Spacer(minLength: 0)
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+
+                        if !viewModel.isCleanMode && viewModel.isInspectorVisible {
+                            InspectorPanelView(viewModel: viewModel)
+                                .padding(.trailing, 18)
+                                .padding(.vertical, 12)
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                     if viewModel.isCleanMode {
                         CleanModePill(viewModel: viewModel)
@@ -86,6 +115,7 @@ private struct ViewerRootView: View {
                 }
                 .animation(.easeOut(duration: 0.18), value: viewModel.isCleanMode)
                 .animation(.easeOut(duration: 0.18), value: viewModel.isFilmstripVisible)
+                .animation(.easeOut(duration: 0.18), value: viewModel.isInspectorVisible)
             } else {
                 WelcomeEmptyView(viewModel: viewModel)
             }

@@ -15,14 +15,30 @@ struct PhotoCanvasView: View {
                 if let decoded = viewModel.currentDecoded {
                     let fitSize = viewModel.fitSize
 
-                    Image(decorative: decoded.image, scale: 1.0, orientation: .up)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: fitSize.width, height: fitSize.height)
-                        .scaleEffect(viewModel.zoomScale)
-                        .offset(viewModel.panOffset)
-                        .animation(.easeOut(duration: 0.18), value: gestureBaseScale == nil && gestureBaseOffset == nil ? viewModel.zoomScale : nil)
+                    ZStack {
+                        Image(decorative: decoded.image, scale: 1.0, orientation: .up)
+                            .resizable()
+                            .interpolation(.high)
+                            .aspectRatio(contentMode: .fit)
+
+                        if viewModel.isZebraOverlayVisible,
+                           let zebraImage = viewModel.currentHistogramResult?.clippingOverlay {
+                            Image(decorative: zebraImage, scale: 1.0, orientation: .up)
+                                .resizable()
+                                .interpolation(.none)
+                                .aspectRatio(contentMode: .fit)
+                                .allowsHitTesting(false)
+                        }
+
+                        if viewModel.isGridOverlayVisible {
+                            RuleOfThirdsGridView(zoomScale: viewModel.zoomScale)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .frame(width: fitSize.width, height: fitSize.height)
+                    .scaleEffect(viewModel.zoomScale)
+                    .offset(viewModel.panOffset)
+                    .animation(.easeOut(duration: 0.18), value: gestureBaseScale == nil && gestureBaseOffset == nil ? viewModel.zoomScale : nil)
                 }
 
                 if viewModel.isLoadingImage && viewModel.currentDecoded == nil {
@@ -96,5 +112,50 @@ struct PhotoCanvasView: View {
             ?? NSScreen.main?.backingScaleFactor
             ?? 2.0
         viewModel.panOffset = viewModel.clampedPanOffset(viewModel.panOffset, forScale: viewModel.zoomScale)
+    }
+}
+
+private struct RuleOfThirdsGridView: View {
+    let zoomScale: CGFloat
+
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width
+            let h = size.height
+            guard w > 4, h > 4 else { return }
+
+            let invScale = 1.0 / max(1.0, zoomScale)
+            let thirdX1 = w / 3.0
+            let thirdX2 = (w * 2.0) / 3.0
+            let thirdY1 = h / 3.0
+            let thirdY2 = (h * 2.0) / 3.0
+
+            var gridPath = Path()
+            gridPath.move(to: CGPoint(x: thirdX1, y: 0))
+            gridPath.addLine(to: CGPoint(x: thirdX1, y: h))
+            gridPath.move(to: CGPoint(x: thirdX2, y: 0))
+            gridPath.addLine(to: CGPoint(x: thirdX2, y: h))
+            gridPath.move(to: CGPoint(x: 0, y: thirdY1))
+            gridPath.addLine(to: CGPoint(x: w, y: thirdY1))
+            gridPath.move(to: CGPoint(x: 0, y: thirdY2))
+            gridPath.addLine(to: CGPoint(x: w, y: thirdY2))
+
+            // Subtle center crosshair
+            let cx = w / 2.0
+            let cy = h / 2.0
+            let arm = 8.0 * invScale
+            gridPath.move(to: CGPoint(x: cx - arm, y: cy))
+            gridPath.addLine(to: CGPoint(x: cx + arm, y: cy))
+            gridPath.move(to: CGPoint(x: cx, y: cy - arm))
+            gridPath.addLine(to: CGPoint(x: cx, y: cy + arm))
+
+            // Dark backing stroke keeps grid readable on bright skies
+            context.stroke(gridPath, with: .color(.black.opacity(0.45)), lineWidth: 2.0 * invScale)
+            context.stroke(gridPath, with: .color(.white.opacity(0.75)), lineWidth: 1.0 * invScale)
+
+            // Faint outer frame border
+            let border = Path(CGRect(origin: .zero, size: size))
+            context.stroke(border, with: .color(.white.opacity(0.35)), lineWidth: 1.0 * invScale)
+        }
     }
 }

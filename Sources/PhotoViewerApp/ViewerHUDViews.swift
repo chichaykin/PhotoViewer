@@ -38,7 +38,15 @@ struct TopHUDBar: View {
 
             // Center: dimensions & counter
             HStack(spacing: 10) {
-                if let dimensions = viewModel.dimensionsText {
+                if let exposureLine = viewModel.currentMetadata?.compactExposureLine {
+                Text("•")
+                    .foregroundStyle(.white.opacity(0.3))
+                Text(exposureLine)
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.92))
+            }
+
+            if let dimensions = viewModel.dimensionsText {
                     Text(dimensions)
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.68))
@@ -71,6 +79,32 @@ struct TopHUDBar: View {
 
                 HUDIconButton(systemName: "folder", help: "Открыть фото или папку (⌘O)") {
                     viewModel.presentOpenPanel()
+                }
+
+                HUDIconButton(
+                    systemName: "sun.max.trianglebadge.exclamationmark",
+                    isActive: viewModel.isZebraOverlayVisible,
+                    help: "Подсветка пересветов и теней («зебра», J)"
+                ) {
+                    viewModel.toggleZebraOverlay()
+                }
+
+                HUDIconButton(
+                    systemName: "grid",
+                    isActive: viewModel.isGridOverlayVisible,
+                    help: "Сетка третей (G)"
+                ) {
+                    viewModel.toggleGridOverlay()
+                }
+
+                HUDIconButton(
+                    systemName: "sidebar.right",
+                    isActive: viewModel.isInspectorVisible,
+                    help: "Инспектор EXIF и гистограмма (I)"
+                ) {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        viewModel.toggleInspector()
+                    }
                 }
 
                 HUDIconButton(
@@ -128,6 +162,14 @@ struct CleanModePill: View {
                 Text(asset.badgeLabel)
                     .font(.system(size: 10, weight: .bold, design: .rounded))
                     .foregroundStyle(.orange)
+            }
+
+            if let exposureLine = viewModel.currentMetadata?.compactExposureLine {
+                Text("•")
+                    .foregroundStyle(.white.opacity(0.3))
+                Text(exposureLine)
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.92))
             }
 
             if let dimensions = viewModel.dimensionsText {
@@ -206,6 +248,11 @@ struct WelcomeEmptyView: View {
                 HStack(spacing: 18) {
                     ShortcutBadge(keys: "← →", label: "Листать")
                     ShortcutBadge(keys: "Z / 2×клик", label: "Зум 100%")
+                    ShortcutBadge(keys: "I", label: "EXIF и гистограмма")
+                    ShortcutBadge(keys: "J", label: "Зебра")
+                    ShortcutBadge(keys: "G", label: "Сетка")
+                }
+                HStack(spacing: 18) {
                     ShortcutBadge(keys: "T", label: "Лента")
                     ShortcutBadge(keys: "Tab", label: "Чистый экран")
                     ShortcutBadge(keys: "⌘⌃F", label: "Полный экран")

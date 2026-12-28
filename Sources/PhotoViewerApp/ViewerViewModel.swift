@@ -13,9 +13,16 @@ final class ViewerViewModel {
     var assets: [PhotoAsset] = []
     var selectedIndex: Int = 0
     var currentDecoded: DecodedImageResult?
+    var currentMetadata: PhotoMetadata?
+    var currentHistogramResult: HistogramAnalysisResult?
     var isLoadingImage: Bool = false
+    var isLoadingHistogram: Bool = false
     var isFilmstripVisible: Bool = true
+    var isInspectorVisible: Bool = true
+    var isZebraOverlayVisible: Bool = false
+    var isGridOverlayVisible: Bool = false
     var isCleanMode: Bool = false
+    var histogramChannel: HistogramChannel = .all
     var statusMessage: String?
 
     // Zoom & pan state (single source of truth for both gestures and keyboard commands)
@@ -25,7 +32,10 @@ final class ViewerViewModel {
     var backingScaleFactor: CGFloat = 2.0
 
     let cache = ImagePrefetchCache()
+    let analysisCache = PhotoAnalysisCache()
     private var loadTask: Task<Void, Never>?
+    private var metadataTask: Task<Void, Never>?
+    private var histogramTask: Task<Void, Never>?
 
     var currentAsset: PhotoAsset? {
         guard assets.indices.contains(selectedIndex) else { return nil }
@@ -46,11 +56,17 @@ final class ViewerViewModel {
     }
 
     var dimensionsText: String? {
-        guard let decoded = currentDecoded else { return nil }
-        let width = Int(decoded.pixelSize.width.rounded())
-        let height = Int(decoded.pixelSize.height.rounded())
-        guard width > 0, height > 0 else { return nil }
-        return "\(width) × \(height)"
+        if let decoded = currentDecoded {
+            let width = Int(decoded.pixelSize.width.rounded())
+            let height = Int(decoded.pixelSize.height.rounded())
+            if width > 0 && height > 0 {
+                return "\(width) × \(height)"
+            }
+        }
+        if let w = currentMetadata?.pixelWidth, let h = currentMetadata?.pixelHeight, w > 0, h > 0 {
+            return "\(w) × \(h)"
+        }
+        return nil
     }
 
     var fitSize: CGSize {
@@ -102,14 +118,22 @@ final class ViewerViewModel {
             let result = try FolderScanner.scan(opening: url)
             loadTask?.cancel()
             loadTask = nil
+            metadataTask?.cancel()
+            metadataTask = nil
+            histogramTask?.cancel()
+            histogramTask = nil
 
             folderURL = result.folderURL
             assets = result.assets
             currentDecoded = nil
+            currentMetadata = nil
+            currentHistogramResult = nil
+            isLoadingHistogram = false
             resetZoom(animated: false)
 
             Task {
                 await cache.clear()
+                await analysisCache.clear()
                 guard !result.assets.isEmpty else {
                     statusMessage = "В папке «\(result.folderURL.lastPathComponent)» нет поддерживаемых фотографий."
                     return
@@ -158,11 +182,23 @@ final class ViewerViewModel {
         selectedIndex = clamped
         resetZoom(animated: false)
         loadTask?.cancel()
+        metadataTask?.cancel()
+        histogramTask?.cancel()
+        currentMetadata = nil
+        currentHistogramResult = nil
+        isLoadingHistogram = false
 
         let asset = assets[clamped]
         let expectedIndex = clamped
         let expectedID = asset.id
         let snapshotAssets = assets
+
+        metadataTask = Task { [weak self] in
+            guard let self else { return }
+            let metadata = await self.analysisCache.metadata(for: asset)
+            guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
+            self.currentMetadata = metadata
+        }
 
         isLoadingImage = true
         loadTask = Task { [weak self] in
@@ -172,6 +208,7 @@ final class ViewerViewModel {
                 guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
                 self.currentDecoded = cached
                 self.isLoadingImage = false
+                self.startHistogramAnalysis(assetID: expectedID, image: cached.image, expectedIndex: expectedIndex)
                 await self.cache.prefetch(around: expectedIndex, in: snapshotAssets, radius: 2)
                 return
             }
@@ -180,12 +217,31 @@ final class ViewerViewModel {
             guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
             self.currentDecoded = decoded
             self.isLoadingImage = false
-            if decoded == nil {
-                self.statusMessage = "Не удалось декодировать «\(asset.displayName)»."
-            } else {
+            if let decoded {
                 self.statusMessage = nil
+                self.startHistogramAnalysis(assetID: expectedID, image: decoded.image, expectedIndex: expectedIndex)
+            } else {
+                self.statusMessage = "Не удалось декодировать «\(asset.displayName)»."
             }
             await self.cache.prefetch(around: expectedIndex, in: snapshotAssets, radius: 2)
+        }
+    }
+
+    private func startHistogramAnalysis(assetID: String, image: CGImage, expectedIndex: Int) {
+        histogramTask?.cancel()
+        isLoadingHistogram = true
+        histogramTask = Task { [weak self] in
+            guard let self else { return }
+            if let cached = await self.analysisCache.cachedHistogram(for: assetID) {
+                guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
+                self.currentHistogramResult = cached
+                self.isLoadingHistogram = false
+                return
+            }
+            let result = await self.analysisCache.histogram(for: assetID, image: image)
+            guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
+            self.currentHistogramResult = result
+            self.isLoadingHistogram = false
         }
     }
 
@@ -215,6 +271,18 @@ final class ViewerViewModel {
 
     func toggleFilmstrip() {
         isFilmstripVisible.toggle()
+    }
+
+    func toggleInspector() {
+        isInspectorVisible.toggle()
+    }
+
+    func toggleZebraOverlay() {
+        isZebraOverlayVisible.toggle()
+    }
+
+    func toggleGridOverlay() {
+        isGridOverlayVisible.toggle()
     }
 
     func toggleCleanMode() {
@@ -313,6 +381,15 @@ final class ViewerViewModel {
             return true
         case ViewerKeyCode.keyT:
             toggleFilmstrip()
+            return true
+        case ViewerKeyCode.keyI:
+            toggleInspector()
+            return true
+        case ViewerKeyCode.keyJ:
+            toggleZebraOverlay()
+            return true
+        case ViewerKeyCode.keyG:
+            toggleGridOverlay()
             return true
         case ViewerKeyCode.keyZ:
             toggleFitAndActualSize()
