@@ -85,6 +85,11 @@ public enum PhotoPairMerger {
         }
 
         result.sort { lhs, rhs in
+            let lhsDir = lhs.displayURL.deletingLastPathComponent().standardizedFileURL.path
+            let rhsDir = rhs.displayURL.deletingLastPathComponent().standardizedFileURL.path
+            if lhsDir != rhsDir {
+                return lhsDir.localizedStandardCompare(rhsDir) == .orderedAscending
+            }
             let primary = lhs.displayName.localizedStandardCompare(rhs.displayName)
             if primary != .orderedSame {
                 return primary == .orderedAscending

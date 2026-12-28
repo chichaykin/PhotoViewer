@@ -28,6 +28,7 @@ final class ViewerViewModel {
     var cameraProfile: CameraProfile
     var selectedGenre: SceneGenre = .auto
     var isLoadingImage: Bool = false
+    var isScanningFolder: Bool = false
     var isLoadingHistogram: Bool = false
     var isLoadingVision: Bool = false
     var isFilmstripVisible: Bool = true
@@ -59,6 +60,7 @@ final class ViewerViewModel {
     private let coachEngine = ExposureCoachEngine()
     private static let cameraProfileDefaultsKey = "PhotoViewer.cameraProfile"
     private var loadTask: Task<Void, Never>?
+    private var openFolderTask: Task<Void, Never>?
     private var metadataTask: Task<Void, Never>?
     private var histogramTask: Task<Void, Never>?
     private var visionTask: Task<Void, Never>?
@@ -209,6 +211,21 @@ final class ViewerViewModel {
         return assets[selectedIndex]
     }
 
+    var currentRelativeSubfolderPath: String? {
+        guard let rootURL = folderURL?.standardizedFileURL,
+              let assetDir = currentAsset?.displayURL.deletingLastPathComponent().standardizedFileURL else {
+            return nil
+        }
+        let rootPath = rootURL.path
+        let dirPath = assetDir.path
+        guard dirPath != rootPath else { return nil }
+        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        guard dirPath.hasPrefix(prefix) else { return nil }
+        let relative = String(dirPath.dropFirst(prefix.count))
+        guard !relative.isEmpty else { return nil }
+        return relative.split(separator: "/").joined(separator: " / ")
+    }
+
     var hasAssets: Bool {
         !assets.isEmpty
     }
@@ -274,64 +291,78 @@ final class ViewerViewModel {
     }
 
     func open(url: URL) {
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer {
-            if accessed {
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
+        openFolderTask?.cancel()
+        loadTask?.cancel()
+        loadTask = nil
+        metadataTask?.cancel()
+        metadataTask = nil
+        histogramTask?.cancel()
+        histogramTask = nil
+        visionTask?.cancel()
+        visionTask = nil
+        folderScanTask?.cancel()
+        folderScanTask = nil
 
-        do {
-            let result = try FolderScanner.scan(opening: url)
-            loadTask?.cancel()
-            loadTask = nil
-            metadataTask?.cancel()
-            metadataTask = nil
-            histogramTask?.cancel()
-            histogramTask = nil
-            visionTask?.cancel()
-            visionTask = nil
-            folderScanTask?.cancel()
-            folderScanTask = nil
+        isScanningFolder = true
+        statusMessage = nil
 
-            folderURL = result.folderURL
-            assets = result.assets
-            currentDecoded = nil
-            currentMetadata = nil
-            currentHistogramResult = nil
-            currentVisionResult = nil
-            currentCoachReport = nil
-            isLoadingHistogram = false
-            isLoadingVision = false
-            folderMetadataByID.removeAll()
-            folderReportsByID.removeAll()
-            folderSeverities.removeAll()
-            cullingFlags.removeAll()
-            sessionSummary = nil
-            filmstripFilter = .all
-            resetZoom(animated: false)
+        openFolderTask = Task { [weak self] in
+            guard let self else { return }
 
-            Task {
-                await cache.clear()
-                await analysisCache.clear()
-                let savedState = await cullingStore.loadState(for: result.folderURL)
+            let scanOutcome: Result<FolderScanResult, Error> = await Task.detached(priority: .userInitiated) {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer {
+                    if accessed {
+                        url.stopAccessingSecurityScopedResource()
+                    }
+                }
+                return Result { try FolderScanner.scan(opening: url) }
+            }.value
+
+            guard !Task.isCancelled else { return }
+            self.isScanningFolder = false
+
+            switch scanOutcome {
+            case .failure(let error):
+                self.statusMessage = error.localizedDescription
+            case .success(let result):
+                self.folderURL = result.folderURL
+                self.assets = result.assets
+                self.currentDecoded = nil
+                self.currentMetadata = nil
+                self.currentHistogramResult = nil
+                self.currentVisionResult = nil
+                self.currentCoachReport = nil
+                self.isLoadingHistogram = false
+                self.isLoadingVision = false
+                self.folderMetadataByID.removeAll()
+                self.folderReportsByID.removeAll()
+                self.folderSeverities.removeAll()
+                self.cullingFlags.removeAll()
+                self.sessionSummary = nil
+                self.filmstripFilter = .all
+                self.resetZoom(animated: false)
+
+                await self.cache.clear()
+                await self.analysisCache.clear()
+                let savedState = await self.cullingStore.loadState(for: result.folderURL)
+                guard !Task.isCancelled else { return }
+
                 let validIDs = Set(result.assets.map(\.id))
-                cullingFlags = savedState.flagsByAssetID.filter { validIDs.contains($0.key) && $0.value != .unflagged }
+                self.cullingFlags = savedState.flagsByAssetID.filter { validIDs.contains($0.key) && $0.value != .unflagged }
 
                 guard !result.assets.isEmpty else {
-                    statusMessage = "В папке «\(result.folderURL.lastPathComponent)» нет поддерживаемых фотографий."
+                    self.statusMessage = "В папке «\(result.folderURL.lastPathComponent)» и её подпапках нет поддерживаемых фотографий."
                     return
                 }
-                statusMessage = nil
+                self.statusMessage = nil
 
                 let initialIndex = result.initialSelectionID.flatMap { id in
                     result.assets.firstIndex(where: { $0.id == id })
                 } ?? 0
-                select(index: initialIndex, forceReload: true)
-                startBackgroundFolderScan(for: result.assets)
+                self.select(index: initialIndex, forceReload: true)
+                self.startBackgroundFolderScan(for: result.assets)
             }
-        } catch {
-            statusMessage = error.localizedDescription
         }
     }
 

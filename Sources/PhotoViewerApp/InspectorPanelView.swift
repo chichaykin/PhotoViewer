@@ -108,6 +108,7 @@ struct InspectorPanelView: View {
                 if let asset = viewModel.currentAsset {
                     Divider().overlay(.white.opacity(0.1))
                     InspectorSection(title: "ФАЙЛ") {
+                        InspectorRow(label: "Подпапка", value: viewModel.currentRelativeSubfolderPath)
                         InspectorRow(label: "Формат", value: asset.badgeLabel)
                         InspectorRow(label: "Разрешение", value: resolutionSummary(metadata: metadata))
                         InspectorRow(label: "Размер", value: Self.byteCountFormatter.string(fromByteCount: asset.fileSizeBytes))

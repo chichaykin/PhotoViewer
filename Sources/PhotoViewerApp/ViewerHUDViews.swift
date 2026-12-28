@@ -17,6 +17,16 @@ struct TopHUDBar: View {
                         .foregroundStyle(.white.opacity(0.25))
                 }
 
+                if let relativeSubfolder = viewModel.currentRelativeSubfolderPath {
+                    Text(relativeSubfolder)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.52))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text("/")
+                        .foregroundStyle(.white.opacity(0.25))
+                }
+
                 if let asset = viewModel.currentAsset {
                     Text(asset.displayName)
                         .font(.system(size: 13, weight: .semibold))
@@ -321,16 +331,27 @@ struct WelcomeEmptyView: View {
                     .multilineTextAlignment(.center)
             }
 
-            Button {
-                viewModel.presentOpenPanel()
-            } label: {
-                Label("Открыть фото или папку", systemImage: "folder.badge.plus")
-                    .font(.system(size: 14, weight: .semibold))
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
+            if viewModel.isScanningFolder {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(.white.opacity(0.8))
+                    Text("Сканирование папок…")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+            } else {
+                Button {
+                    viewModel.presentOpenPanel()
+                } label: {
+                    Label("Открыть фото или папку", systemImage: "folder.badge.plus")
+                        .font(.system(size: 14, weight: .semibold))
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
 
             VStack(spacing: 8) {
                 HStack(spacing: 18) {

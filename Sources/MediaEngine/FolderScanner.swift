@@ -28,7 +28,10 @@ public enum FolderScannerError: Error, LocalizedError, Sendable {
 }
 
 public enum FolderScanner {
-    public static func scan(opening url: URL) throws -> FolderScanResult {
+    /// Scans a photo's directory or a folder.
+    /// When `includeSubfolders` is `nil`, opening a folder scans recursively across all subfolders,
+    /// while opening a single file scans only its immediate parent directory.
+    public static func scan(opening url: URL, includeSubfolders: Bool? = nil) throws -> FolderScanResult {
         let standardizedURL = url.standardizedFileURL
         let resourceValues: URLResourceValues
         do {
@@ -39,17 +42,46 @@ public enum FolderScanner {
 
         let isDirectory = resourceValues.isDirectory == true
         let folderURL = isDirectory ? standardizedURL : standardizedURL.deletingLastPathComponent()
+        let shouldRecurse = includeSubfolders ?? isDirectory
 
         let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
         let fileURLs: [URL]
-        do {
-            fileURLs = try FileManager.default.contentsOfDirectory(
+
+        if shouldRecurse {
+            // Confirm root folder is readable before enumerating.
+            do {
+                _ = try FileManager.default.contentsOfDirectory(
+                    at: folderURL,
+                    includingPropertiesForKeys: nil,
+                    options: [.skipsHiddenFiles]
+                )
+            } catch {
+                throw FolderScannerError.unreadableLocation(folderURL)
+            }
+
+            guard let enumerator = FileManager.default.enumerator(
                 at: folderURL,
                 includingPropertiesForKeys: keys,
                 options: [.skipsHiddenFiles, .skipsPackageDescendants]
-            )
-        } catch {
-            throw FolderScannerError.unreadableLocation(folderURL)
+            ) else {
+                throw FolderScannerError.unreadableLocation(folderURL)
+            }
+
+            var collected: [URL] = []
+            for case let fileURL as URL in enumerator {
+                collected.append(fileURL)
+            }
+            fileURLs = collected
+        } else {
+            do {
+                fileURLs = try FileManager.default.contentsOfDirectory(
+                    at: folderURL,
+                    includingPropertiesForKeys: keys,
+                    options: [.skipsHiddenFiles, .skipsPackageDescendants]
+                )
+            } catch {
+                throw FolderScannerError.unreadableLocation(folderURL)
+            }
         }
 
         var entries: [FileEntry] = []
