@@ -39,7 +39,17 @@ struct TopHUDBar: View {
 
             // Center: dimensions, counter & coach status
             HStack(spacing: 10) {
-                if let report = viewModel.currentCoachReport, report.hasMetadata || !report.findings.isEmpty {
+                if viewModel.currentFlag == .pick {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color(red: 0.22, green: 0.85, blue: 0.48))
+            } else if viewModel.currentFlag == .reject {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color(red: 1.0, green: 0.34, blue: 0.30))
+            }
+
+            if let report = viewModel.currentCoachReport, report.hasMetadata || !report.findings.isEmpty {
                     CoachStatusPill(report: report) {
                         if !viewModel.isInspectorVisible {
                             withAnimation(.easeOut(duration: 0.18)) {
@@ -60,8 +70,42 @@ struct TopHUDBar: View {
                     .foregroundStyle(.white.opacity(0.92))
             }
 
-            // Right: zoom pill & toolbar buttons
+            // Right: culling toggles, zoom pill & toolbar buttons
             HStack(spacing: 6) {
+                Button {
+                    viewModel.togglePickCurrent()
+                } label: {
+                    Image(systemName: viewModel.currentFlag == .pick ? "star.fill" : "star")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(viewModel.currentFlag == .pick ? Color(red: 0.22, green: 0.85, blue: 0.48) : Color.white.opacity(0.75))
+                        .frame(width: 26, height: 24)
+                        .background(
+                            viewModel.currentFlag == .pick
+                                ? Color(red: 0.22, green: 0.85, blue: 0.48).opacity(0.22)
+                                : Color.white.opacity(0.08),
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("Отметить «Лучшее» (P)")
+
+                Button {
+                    viewModel.toggleRejectCurrent()
+                } label: {
+                    Image(systemName: viewModel.currentFlag == .reject ? "xmark.circle.fill" : "xmark.circle")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(viewModel.currentFlag == .reject ? Color(red: 1.0, green: 0.34, blue: 0.30) : Color.white.opacity(0.75))
+                        .frame(width: 26, height: 24)
+                        .background(
+                            viewModel.currentFlag == .reject
+                                ? Color(red: 1.0, green: 0.30, blue: 0.26).opacity(0.22)
+                                : Color.white.opacity(0.08),
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("Отметить «Брак» (X)")
+
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         viewModel.toggleFitAndActualSize()
@@ -181,6 +225,16 @@ struct CleanModePill: View {
 
     var body: some View {
         HStack(spacing: 10) {
+            if viewModel.currentFlag == .pick {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color(red: 0.22, green: 0.85, blue: 0.48))
+            } else if viewModel.currentFlag == .reject {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color(red: 1.0, green: 0.34, blue: 0.30))
+            }
+
             if let report = viewModel.currentCoachReport, report.hasMetadata || !report.findings.isEmpty {
                 Circle()
                     .fill(coachStatusColor(for: report))
@@ -287,11 +341,11 @@ struct WelcomeEmptyView: View {
                     ShortcutBadge(keys: "G", label: "Сетка")
                 }
                 HStack(spacing: 18) {
+                    ShortcutBadge(keys: "P / X", label: "Лучшее / Брак")
                     ShortcutBadge(keys: "F", label: "Лицо 100%")
                     ShortcutBadge(keys: "V", label: "Рамки Vision")
                     ShortcutBadge(keys: "T", label: "Лента")
                     ShortcutBadge(keys: "Tab", label: "Чистый экран")
-                    ShortcutBadge(keys: "⌘⌃F", label: "Полный экран")
                 }
             }
             .padding(.top, 8)
@@ -299,6 +353,42 @@ struct WelcomeEmptyView: View {
         .padding(36)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black)
+    }
+}
+
+struct ToastBannerView: View {
+    let toast: ToastNotification
+    let onReveal: (URL) -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: toast.icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(toast.isWarning ? Color.orange : Color(red: 0.22, green: 0.85, blue: 0.48))
+
+            Text(toast.text)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white)
+
+            if let revealURL = toast.revealURL {
+                Button("Показать в Finder") {
+                    onReveal(revealURL)
+                    onDismiss()
+                }
+                .font(.system(size: 11, weight: .semibold))
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(.white.opacity(0.16), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.45), radius: 14, y: 5)
     }
 }
 

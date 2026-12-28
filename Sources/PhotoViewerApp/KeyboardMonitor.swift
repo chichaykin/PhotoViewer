@@ -55,6 +55,9 @@ enum ViewerKeyCode {
     static let keyG: UInt16 = 5       // EN: G / RU: П
     static let keyF: UInt16 = 3       // EN: F / RU: А
     static let keyV: UInt16 = 9       // EN: V / RU: М
+    static let keyP: UInt16 = 35      // EN: P / RU: З
+    static let keyX: UInt16 = 7       // EN: X / RU: Ч
+    static let keyU: UInt16 = 32      // EN: U / RU: Г
     static let key0: UInt16 = 29
     static let key1: UInt16 = 18
     static let equalPlus: UInt16 = 24

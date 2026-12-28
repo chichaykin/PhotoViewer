@@ -115,10 +115,10 @@ struct SessionSummaryView: View {
 
                     if summary.photosWithActionableIssues > 0 {
                         Button {
-                            viewModel.showOnlyIssuesInFilmstrip.toggle()
+                            viewModel.filmstripFilter = viewModel.filmstripFilter == .issues ? .all : .issues
                             viewModel.isSessionSummaryPresented = false
                         } label: {
-                            Text(viewModel.showOnlyIssuesInFilmstrip ? "Показать все кадры" : "Только с ошибками")
+                            Text(viewModel.filmstripFilter == .issues ? "Показать все кадры" : "Только с ошибками")
                         }
                         .buttonStyle(.borderedProminent)
                     }

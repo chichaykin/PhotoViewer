@@ -90,6 +90,45 @@ struct PhotoViewerApp: App {
                     }
                 }
             }
+
+            CommandMenu("Отбор") {
+                Button("Отметить «Лучшее» (P)") {
+                    viewModel.togglePickCurrent()
+                }
+                .disabled(!viewModel.hasAssets)
+
+                Button("Отметить «Брак» (X)") {
+                    viewModel.toggleRejectCurrent()
+                }
+                .disabled(!viewModel.hasAssets)
+
+                Button("Снять метку (U)") {
+                    viewModel.clearFlagCurrent()
+                }
+                .disabled(!viewModel.hasAssets || viewModel.currentFlag == .unflagged)
+
+                Divider()
+
+                Button("Скопировать лучшие в Selected/…") {
+                    viewModel.exportPickedAssetsToSelected()
+                }
+                .keyboardShortcut("e", modifiers: .command)
+                .disabled(viewModel.picksCount == 0)
+
+                Divider()
+
+                Button("Удалить текущий кадр в Корзину…") {
+                    viewModel.requestTrashCurrent()
+                }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(!viewModel.hasAssets)
+
+                Button("Удалить отмеченный брак в Корзину…") {
+                    viewModel.requestTrashRejected()
+                }
+                .keyboardShortcut(.delete, modifiers: [.command, .shift])
+                .disabled(viewModel.rejectsCount == 0)
+            }
         }
     }
 }
@@ -110,6 +149,20 @@ private struct ViewerRootView: View {
                     if !viewModel.isCleanMode {
                         TopHUDBar(viewModel: viewModel)
                             .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+
+                    if let toast = viewModel.activeToast {
+                        ToastBannerView(
+                            toast: toast,
+                            onReveal: { url in
+                                viewModel.revealInFinder(url)
+                            },
+                            onDismiss: {
+                                viewModel.dismissToast()
+                            }
+                        )
+                        .padding(.top, 10)
+                        .transition(.move(edge: .top).combined(with: .opacity))
                     }
 
                     HStack(spacing: 0) {
@@ -135,6 +188,7 @@ private struct ViewerRootView: View {
                 .animation(.easeOut(duration: 0.18), value: viewModel.isCleanMode)
                 .animation(.easeOut(duration: 0.18), value: viewModel.isFilmstripVisible)
                 .animation(.easeOut(duration: 0.18), value: viewModel.isInspectorVisible)
+                .animation(.easeOut(duration: 0.18), value: viewModel.activeToast)
             } else {
                 WelcomeEmptyView(viewModel: viewModel)
             }
@@ -149,6 +203,34 @@ private struct ViewerRootView: View {
         }
         .sheet(isPresented: $viewModel.isSessionSummaryPresented) {
             SessionSummaryView(viewModel: viewModel)
+        }
+        .confirmationDialog(
+            "Переместить отмеченный брак в Корзину?",
+            isPresented: $viewModel.isConfirmTrashRejectsPresented,
+            titleVisibility: .visible
+        ) {
+            Button("В Корзину (\(viewModel.rejectedFilesTotalCount) ф.)", role: .destructive) {
+                viewModel.confirmTrashRejected()
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Будет перемещено кадров: \(viewModel.rejectsCount) (файлов с учётом пар RAW+JPEG: \(viewModel.rejectedFilesTotalCount)). Их можно будет восстановить из Корзины macOS.")
+        }
+        .confirmationDialog(
+            "Переместить текущий кадр в Корзину?",
+            isPresented: $viewModel.isConfirmTrashCurrentPresented,
+            titleVisibility: .visible
+        ) {
+            Button("В Корзину", role: .destructive) {
+                viewModel.confirmTrashCurrent()
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            if let asset = viewModel.currentAsset {
+                Text("«\(asset.displayName)» (файлов: \(asset.allFileURLs.count)) будет перемещён в Корзину macOS.")
+            } else {
+                Text("Кадр будет перемещён в Корзину macOS.")
+            }
         }
         .onAppear {
             keyboardMonitor.start { event in

@@ -6,6 +6,14 @@ import Observation
 import PhotoCoachCore
 import UniformTypeIdentifiers
 
+struct ToastNotification: Equatable, Identifiable {
+    let id = UUID()
+    let icon: String
+    let text: String
+    let isWarning: Bool
+    let revealURL: URL?
+}
+
 @MainActor
 @Observable
 final class ViewerViewModel {
@@ -28,7 +36,11 @@ final class ViewerViewModel {
     var isGridOverlayVisible: Bool = false
     var isVisionOverlayVisible: Bool = false
     var isSessionSummaryPresented: Bool = false
-    var showOnlyIssuesInFilmstrip: Bool = false
+    var filmstripFilter: FilmstripFilter = .all
+    var cullingFlags: [String: CullingFlag] = [:]
+    var isConfirmTrashRejectsPresented: Bool = false
+    var isConfirmTrashCurrentPresented: Bool = false
+    var activeToast: ToastNotification?
     var isCleanMode: Bool = false
     var histogramChannel: HistogramChannel = .all
     var folderSeverities: [String: FindingSeverity] = [:]
@@ -43,6 +55,7 @@ final class ViewerViewModel {
 
     let cache = ImagePrefetchCache()
     let analysisCache = PhotoAnalysisCache()
+    let cullingStore = CullingStore()
     private let coachEngine = ExposureCoachEngine()
     private static let cameraProfileDefaultsKey = "PhotoViewer.cameraProfile"
     private var loadTask: Task<Void, Never>?
@@ -50,6 +63,7 @@ final class ViewerViewModel {
     private var histogramTask: Task<Void, Never>?
     private var visionTask: Task<Void, Never>?
     private var folderScanTask: Task<Void, Never>?
+    private var toastTask: Task<Void, Never>?
     private var folderMetadataByID: [String: PhotoMetadata] = [:]
     private var folderReportsByID: [String: PhotoCoachReport] = [:]
 
@@ -135,15 +149,54 @@ final class ViewerViewModel {
         )
     }
 
+    var currentFlag: CullingFlag {
+        guard let asset = currentAsset else { return .unflagged }
+        return cullingFlags[asset.id] ?? .unflagged
+    }
+
+    var picksCount: Int {
+        assets.filter { cullingFlags[$0.id] == .pick }.count
+    }
+
+    var rejectsCount: Int {
+        assets.filter { cullingFlags[$0.id] == .reject }.count
+    }
+
+    var pickedAssets: [PhotoAsset] {
+        assets.filter { cullingFlags[$0.id] == .pick }
+    }
+
+    var rejectedAssets: [PhotoAsset] {
+        assets.filter { cullingFlags[$0.id] == .reject }
+    }
+
+    var rejectedFilesTotalCount: Int {
+        rejectedAssets.reduce(0) { $0 + $1.allFileURLs.count }
+    }
+
+    func flag(for asset: PhotoAsset) -> CullingFlag {
+        cullingFlags[asset.id] ?? .unflagged
+    }
+
     var filteredFilmstripItems: [(index: Int, asset: PhotoAsset)] {
-        if !showOnlyIssuesInFilmstrip {
+        switch filmstripFilter {
+        case .all:
             return assets.enumerated().map { (index: $0.offset, asset: $0.element) }
-        }
-        return assets.enumerated().compactMap { index, asset in
-            if let severity = folderSeverities[asset.id], severity >= .warning {
-                return (index: index, asset: asset)
+        case .picks:
+            return assets.enumerated().compactMap { index, asset in
+                cullingFlags[asset.id] == .pick ? (index: index, asset: asset) : nil
             }
-            return nil
+        case .issues:
+            return assets.enumerated().compactMap { index, asset in
+                if let severity = folderSeverities[asset.id], severity >= .warning {
+                    return (index: index, asset: asset)
+                }
+                return nil
+            }
+        case .rejects:
+            return assets.enumerated().compactMap { index, asset in
+                cullingFlags[asset.id] == .reject ? (index: index, asset: asset) : nil
+            }
         }
     }
 
@@ -253,13 +306,18 @@ final class ViewerViewModel {
             folderMetadataByID.removeAll()
             folderReportsByID.removeAll()
             folderSeverities.removeAll()
+            cullingFlags.removeAll()
             sessionSummary = nil
-            showOnlyIssuesInFilmstrip = false
+            filmstripFilter = .all
             resetZoom(animated: false)
 
             Task {
                 await cache.clear()
                 await analysisCache.clear()
+                let savedState = await cullingStore.loadState(for: result.folderURL)
+                let validIDs = Set(result.assets.map(\.id))
+                cullingFlags = savedState.flagsByAssetID.filter { validIDs.contains($0.key) && $0.value != .unflagged }
+
                 guard !result.assets.isEmpty else {
                     statusMessage = "В папке «\(result.folderURL.lastPathComponent)» нет поддерживаемых фотографий."
                     return
@@ -472,13 +530,228 @@ final class ViewerViewModel {
     }
 
     func selectNext() {
-        guard hasAssets, selectedIndex + 1 < assets.count else { return }
-        select(index: selectedIndex + 1)
+        guard hasAssets else { return }
+        if filmstripFilter == .all {
+            if selectedIndex + 1 < assets.count {
+                select(index: selectedIndex + 1)
+            }
+            return
+        }
+        let items = filteredFilmstripItems
+        guard !items.isEmpty else { return }
+        if let currentPos = items.firstIndex(where: { $0.index == selectedIndex }) {
+            let nextPos = min(currentPos + 1, items.count - 1)
+            select(index: items[nextPos].index)
+        } else {
+            let target = items.first(where: { $0.index > selectedIndex }) ?? items.first!
+            select(index: target.index)
+        }
     }
 
     func selectPrevious() {
-        guard hasAssets, selectedIndex > 0 else { return }
-        select(index: selectedIndex - 1)
+        guard hasAssets else { return }
+        if filmstripFilter == .all {
+            if selectedIndex > 0 {
+                select(index: selectedIndex - 1)
+            }
+            return
+        }
+        let items = filteredFilmstripItems
+        guard !items.isEmpty else { return }
+        if let currentPos = items.firstIndex(where: { $0.index == selectedIndex }) {
+            let prevPos = max(currentPos - 1, 0)
+            select(index: items[prevPos].index)
+        } else {
+            let target = items.last(where: { $0.index < selectedIndex }) ?? items.last!
+            select(index: target.index)
+        }
+    }
+
+    // MARK: - Culling & File Actions
+
+    func togglePickCurrent() {
+        guard let asset = currentAsset else { return }
+        let next: CullingFlag = currentFlag == .pick ? .unflagged : .pick
+        setFlag(next, for: asset)
+    }
+
+    func toggleRejectCurrent() {
+        guard let asset = currentAsset else { return }
+        let next: CullingFlag = currentFlag == .reject ? .unflagged : .reject
+        setFlag(next, for: asset)
+    }
+
+    func clearFlagCurrent() {
+        guard let asset = currentAsset, currentFlag != .unflagged else { return }
+        setFlag(.unflagged, for: asset)
+    }
+
+    func setFlag(_ flag: CullingFlag, for asset: PhotoAsset) {
+        if flag == .unflagged {
+            cullingFlags.removeValue(forKey: asset.id)
+            showToast(icon: "tag.slash", text: "Метка снята")
+        } else if flag == .pick {
+            cullingFlags[asset.id] = .pick
+            showToast(icon: "star.fill", text: "Лучшее")
+        } else {
+            cullingFlags[asset.id] = .reject
+            showToast(icon: "xmark.circle.fill", text: "Брак", isWarning: true)
+        }
+
+        if let folderURL {
+            let assetID = asset.id
+            Task {
+                _ = try? await cullingStore.setFlag(flag, for: assetID, in: folderURL)
+            }
+        }
+    }
+
+    func requestTrashRejected() {
+        guard rejectsCount > 0 else { return }
+        isConfirmTrashRejectsPresented = true
+    }
+
+    func confirmTrashRejected() {
+        let targets = rejectedAssets
+        guard !targets.isEmpty else { return }
+        Task {
+            await performTrash(targets: targets)
+        }
+    }
+
+    func requestTrashCurrent() {
+        guard currentAsset != nil else { return }
+        isConfirmTrashCurrentPresented = true
+    }
+
+    func confirmTrashCurrent() {
+        guard let asset = currentAsset else { return }
+        Task {
+            await performTrash(targets: [asset])
+        }
+    }
+
+    private func performTrash(targets: [PhotoAsset]) async {
+        let result = await Task.detached(priority: .userInitiated) {
+            FileActionsService.moveToTrash(assets: targets)
+        }.value
+
+        let trashedSet = Set(result.trashedAssetIDs)
+        if !trashedSet.isEmpty {
+            let previousIndex = selectedIndex
+            assets.removeAll { trashedSet.contains($0.id) }
+            for id in trashedSet {
+                cullingFlags.removeValue(forKey: id)
+                folderMetadataByID.removeValue(forKey: id)
+                folderReportsByID.removeValue(forKey: id)
+                folderSeverities.removeValue(forKey: id)
+            }
+
+            if let folderURL {
+                let idsToRemove = Array(trashedSet)
+                Task {
+                    _ = try? await cullingStore.removeAssets(idsToRemove, in: folderURL)
+                }
+            }
+
+            refreshSessionSummary()
+
+            if assets.isEmpty {
+                currentDecoded = nil
+                currentMetadata = nil
+                currentHistogramResult = nil
+                currentVisionResult = nil
+                currentCoachReport = nil
+                selectedIndex = 0
+                statusMessage = "Все фотографии из папки перемещены в Корзину."
+            } else {
+                let nextIndex = min(previousIndex, assets.count - 1)
+                select(index: nextIndex, forceReload: true)
+            }
+        }
+
+        if result.failures.isEmpty {
+            showToast(
+                icon: "trash.fill",
+                text: "В Корзину: \(result.trashedAssetIDs.count) кадров (\(result.trashedFileCount) ф.)"
+            )
+        } else {
+            showToast(
+                icon: "exclamationmark.triangle.fill",
+                text: "Ошибок при удалении: \(result.failures.count)",
+                isWarning: true,
+                durationSeconds: 4.5
+            )
+        }
+    }
+
+    func exportPickedAssetsToSelected() {
+        guard let folderURL, !pickedAssets.isEmpty else { return }
+        let targets = pickedAssets
+
+        Task {
+            do {
+                let result = try await Task.detached(priority: .userInitiated) {
+                    try FileActionsService.copyToSelectedSubfolder(assets: targets, in: folderURL)
+                }.value
+
+                if result.failures.isEmpty {
+                    let message: String
+                    if result.skippedExistingCount > 0 {
+                        message = "В Selected/: +\(result.copiedFileCount) ф. (пропущено \(result.skippedExistingCount))"
+                    } else {
+                        message = "Скопировано в Selected/: \(result.copiedFileCount) ф."
+                    }
+                    showToast(
+                        icon: "folder.badge.checkmark",
+                        text: message,
+                        revealURL: result.destinationFolderURL,
+                        durationSeconds: 5.0
+                    )
+                } else {
+                    showToast(
+                        icon: "exclamationmark.triangle.fill",
+                        text: "Скопировано \(result.copiedFileCount), ошибок: \(result.failures.count)",
+                        isWarning: true,
+                        revealURL: result.destinationFolderURL,
+                        durationSeconds: 5.0
+                    )
+                }
+            } catch {
+                showToast(
+                    icon: "exclamationmark.triangle.fill",
+                    text: "Ошибка экспорта: \(error.localizedDescription)",
+                    isWarning: true,
+                    durationSeconds: 4.5
+                )
+            }
+        }
+    }
+
+    func revealInFinder(_ url: URL) {
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    func dismissToast() {
+        toastTask?.cancel()
+        activeToast = nil
+    }
+
+    func showToast(
+        icon: String,
+        text: String,
+        isWarning: Bool = false,
+        revealURL: URL? = nil,
+        durationSeconds: Double = 2.2
+    ) {
+        toastTask?.cancel()
+        let toast = ToastNotification(icon: icon, text: text, isWarning: isWarning, revealURL: revealURL)
+        activeToast = toast
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(durationSeconds))
+            guard !Task.isCancelled, let self, self.activeToast?.id == toast.id else { return }
+            self.activeToast = nil
+        }
     }
 
     func selectFirst() {
@@ -659,6 +932,15 @@ final class ViewerViewModel {
             return true
         case ViewerKeyCode.keyV:
             toggleVisionOverlay()
+            return true
+        case ViewerKeyCode.keyP:
+            togglePickCurrent()
+            return true
+        case ViewerKeyCode.keyX:
+            toggleRejectCurrent()
+            return true
+        case ViewerKeyCode.keyU:
+            clearFlagCurrent()
             return true
         case ViewerKeyCode.keyZ:
             toggleFitAndActualSize()

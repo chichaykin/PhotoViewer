@@ -6,30 +6,83 @@ struct FilmstripView: View {
     @Bindable var viewModel: ViewerViewModel
 
     var body: some View {
-        HStack(spacing: 0) {
-            // Left quick filter & summary controls
-            VStack(spacing: 6) {
-                Button {
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        viewModel.showOnlyIssuesInFilmstrip.toggle()
-                    }
-                } label: {
-                    let count = viewModel.folderIssueCount
-                    HStack(spacing: 4) {
-                        Image(systemName: viewModel.showOnlyIssuesInFilmstrip ? "exclamationmark.triangle.fill" : "line.3.horizontal.decrease.circle")
-                            .font(.system(size: 10.5))
-                        Text(viewModel.showOnlyIssuesInFilmstrip ? "⚠ \(count)" : "Все")
-                            .font(.system(size: 10.5, weight: .semibold))
-                    }
-                    .foregroundStyle(viewModel.showOnlyIssuesInFilmstrip ? Color.black : Color.white.opacity(0.88))
-                    .frame(width: 68, height: 24)
-                    .background(
-                        viewModel.showOnlyIssuesInFilmstrip ? Color.orange : Color.white.opacity(0.1),
-                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    )
+        VStack(spacing: 0) {
+            // Top compact filter & culling actions bar
+            HStack(spacing: 6) {
+                FilmstripFilterPill(
+                    title: "Все",
+                    count: viewModel.assets.count,
+                    isSelected: viewModel.filmstripFilter == .all
+                ) {
+                    viewModel.filmstripFilter = .all
                 }
-                .buttonStyle(.plain)
-                .help("Показать все кадры или только с ошибками")
+
+                FilmstripFilterPill(
+                    title: "★ Лучшее",
+                    count: viewModel.picksCount,
+                    accent: Color(red: 0.22, green: 0.85, blue: 0.48),
+                    isSelected: viewModel.filmstripFilter == .picks
+                ) {
+                    viewModel.filmstripFilter = viewModel.filmstripFilter == .picks ? .all : .picks
+                }
+
+                FilmstripFilterPill(
+                    title: "⚠ Ошибки",
+                    count: viewModel.folderIssueCount,
+                    accent: Color(red: 1.0, green: 0.68, blue: 0.20),
+                    isSelected: viewModel.filmstripFilter == .issues
+                ) {
+                    viewModel.filmstripFilter = viewModel.filmstripFilter == .issues ? .all : .issues
+                }
+
+                FilmstripFilterPill(
+                    title: "✕ Брак",
+                    count: viewModel.rejectsCount,
+                    accent: Color(red: 1.0, green: 0.30, blue: 0.26),
+                    isSelected: viewModel.filmstripFilter == .rejects
+                ) {
+                    viewModel.filmstripFilter = viewModel.filmstripFilter == .rejects ? .all : .rejects
+                }
+
+                Spacer(minLength: 8)
+
+                if viewModel.picksCount > 0 {
+                    Button {
+                        viewModel.exportPickedAssetsToSelected()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "folder.badge.checkmark")
+                                .font(.system(size: 10.5))
+                            Text("В Selected/ (\(viewModel.picksCount))")
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .foregroundStyle(Color(red: 0.22, green: 0.85, blue: 0.48))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color(red: 0.22, green: 0.85, blue: 0.48).opacity(0.16), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Скопировать лучшие кадры в подпапку Selected/ (⌘E)")
+                }
+
+                if viewModel.rejectsCount > 0 {
+                    Button {
+                        viewModel.requestTrashRejected()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "trash")
+                                .font(.system(size: 10.5))
+                            Text("Брак в Корзину (\(viewModel.rejectsCount))")
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .foregroundStyle(Color(red: 1.0, green: 0.38, blue: 0.34))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color(red: 1.0, green: 0.30, blue: 0.26).opacity(0.16), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Переместить весь отмеченный брак в Корзину macOS (⌘⇧⌫)")
+                }
 
                 Button {
                     viewModel.isSessionSummaryPresented = true
@@ -41,24 +94,26 @@ struct FilmstripView: View {
                             .font(.system(size: 10.5, weight: .semibold))
                     }
                     .foregroundStyle(.white.opacity(0.88))
-                    .frame(width: 68, height: 24)
-                    .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(.white.opacity(0.1), in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .help("Открыть сводку «Итоги съёмки»")
+                .help("Открыть сводку «Итоги съёмки» (⌘⇧S)")
             }
-            .padding(.leading, 10)
-            .padding(.trailing, 4)
+            .padding(.horizontal, 12)
+            .padding(.top, 7)
+            .padding(.bottom, 4)
 
             Divider()
-                .overlay(.white.opacity(0.1))
-                .padding(.vertical, 12)
+                .overlay(.white.opacity(0.08))
+                .padding(.horizontal, 10)
 
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     let items = viewModel.filteredFilmstripItems
                     if items.isEmpty {
-                        Text("Кадры с ошибками не найдены")
+                        Text(emptyFilterMessage)
                             .font(.system(size: 12))
                             .foregroundStyle(.white.opacity(0.55))
                             .padding(.horizontal, 16)
@@ -70,6 +125,7 @@ struct FilmstripView: View {
                                     asset: item.asset,
                                     isSelected: item.index == viewModel.selectedIndex,
                                     severity: viewModel.folderSeverities[item.asset.id],
+                                    flag: viewModel.flag(for: item.asset),
                                     loadThumbnail: {
                                         await viewModel.thumbnail(for: item.asset)
                                     }
@@ -81,7 +137,7 @@ struct FilmstripView: View {
                             }
                         }
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 7)
                     }
                 }
                 .onChange(of: viewModel.selectedIndex) { _, newIndex in
@@ -91,8 +147,8 @@ struct FilmstripView: View {
                     scrollToSelection(index: viewModel.selectedIndex, proxy: proxy, animated: false)
                 }
             }
+            .frame(height: 74)
         }
-        .frame(height: 78)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -101,6 +157,19 @@ struct FilmstripView: View {
         .shadow(color: .black.opacity(0.45), radius: 18, y: 6)
         .padding(.horizontal, 18)
         .padding(.bottom, 14)
+    }
+
+    private var emptyFilterMessage: String {
+        switch viewModel.filmstripFilter {
+        case .all:
+            return "Нет фотографий"
+        case .picks:
+            return "Пока нет отмеченных лучших кадров (нажмите P)"
+        case .issues:
+            return "Кадры с ошибками не найдены"
+        case .rejects:
+            return "Пока нет кадров, отмеченных как брак (нажмите X)"
+        }
     }
 
     private func scrollToSelection(index: Int, proxy: ScrollViewProxy, animated: Bool) {
@@ -116,10 +185,39 @@ struct FilmstripView: View {
     }
 }
 
+private struct FilmstripFilterPill: View {
+    let title: String
+    let count: Int
+    var accent: Color = .white
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                Text("\(count)")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .opacity(isSelected ? 0.8 : 0.55)
+            }
+            .foregroundStyle(isSelected ? .black : .white.opacity(0.84))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(
+                isSelected ? accent : Color.white.opacity(0.08),
+                in: Capsule()
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 private struct FilmstripThumbnailCell: View {
     let asset: PhotoAsset
     let isSelected: Bool
     let severity: FindingSeverity?
+    let flag: CullingFlag
     let loadThumbnail: () async -> CGImage?
 
     @State private var thumbnail: CGImage?
@@ -134,6 +232,27 @@ private struct FilmstripThumbnailCell: View {
         default:
             return nil
         }
+    }
+
+    private var borderColor: Color {
+        if isSelected {
+            return .accentColor
+        }
+        switch flag {
+        case .pick:
+            return Color(red: 0.22, green: 0.85, blue: 0.48).opacity(0.75)
+        case .reject:
+            return Color(red: 1.0, green: 0.30, blue: 0.26).opacity(0.55)
+        case .unflagged:
+            return Color.white.opacity(0.14)
+        }
+    }
+
+    private var cellOpacity: Double {
+        if isSelected {
+            return flag == .reject ? 0.85 : 1.0
+        }
+        return flag == .reject ? 0.42 : 0.78
     }
 
     var body: some View {
@@ -153,18 +272,36 @@ private struct FilmstripThumbnailCell: View {
                     .foregroundStyle(.white.opacity(0.28))
             }
 
-            if let dotColor = severityDotColor {
-                VStack {
-                    HStack {
+            // Top indicators: left = severity dot, right = culling flag
+            VStack {
+                HStack(spacing: 0) {
+                    if let dotColor = severityDotColor {
                         Circle()
                             .fill(dotColor)
                             .frame(width: 7.5, height: 7.5)
                             .overlay(Circle().strokeBorder(.black.opacity(0.6), lineWidth: 1))
                             .padding(5)
-                        Spacer(minLength: 0)
                     }
+
                     Spacer(minLength: 0)
+
+                    if flag == .pick {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(3.5)
+                            .background(Color(red: 0.16, green: 0.72, blue: 0.38), in: Circle())
+                            .padding(4)
+                    } else if flag == .reject {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(3.5)
+                            .background(Color(red: 0.90, green: 0.24, blue: 0.20), in: Circle())
+                            .padding(4)
+                    }
                 }
+                Spacer(minLength: 0)
             }
 
             if asset.isPairedRawAndJpeg || asset.primaryKind == .raw {
@@ -186,12 +323,9 @@ private struct FilmstripThumbnailCell: View {
         .frame(width: 88, height: 60)
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(
-                    isSelected ? Color.accentColor : Color.white.opacity(0.14),
-                    lineWidth: isSelected ? 2.5 : 0.75
-                )
+                .strokeBorder(borderColor, lineWidth: isSelected ? 2.5 : (flag == .unflagged ? 0.75 : 1.5))
         )
-        .opacity(isSelected ? 1.0 : 0.76)
+        .opacity(cellOpacity)
         .scaleEffect(isSelected ? 1.03 : 1.0)
         .animation(.easeOut(duration: 0.14), value: isSelected)
         .contentShape(Rectangle())
