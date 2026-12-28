@@ -15,17 +15,24 @@ final class ViewerViewModel {
     var currentDecoded: DecodedImageResult?
     var currentMetadata: PhotoMetadata?
     var currentHistogramResult: HistogramAnalysisResult?
+    var currentVisionResult: VisionAnalysisResult?
     var currentCoachReport: PhotoCoachReport?
     var cameraProfile: CameraProfile
     var selectedGenre: SceneGenre = .auto
     var isLoadingImage: Bool = false
     var isLoadingHistogram: Bool = false
+    var isLoadingVision: Bool = false
     var isFilmstripVisible: Bool = true
     var isInspectorVisible: Bool = true
     var isZebraOverlayVisible: Bool = false
     var isGridOverlayVisible: Bool = false
+    var isVisionOverlayVisible: Bool = false
+    var isSessionSummaryPresented: Bool = false
+    var showOnlyIssuesInFilmstrip: Bool = false
     var isCleanMode: Bool = false
     var histogramChannel: HistogramChannel = .all
+    var folderSeverities: [String: FindingSeverity] = [:]
+    var sessionSummary: SessionSummary?
     var statusMessage: String?
 
     // Zoom & pan state (single source of truth for both gestures and keyboard commands)
@@ -41,6 +48,10 @@ final class ViewerViewModel {
     private var loadTask: Task<Void, Never>?
     private var metadataTask: Task<Void, Never>?
     private var histogramTask: Task<Void, Never>?
+    private var visionTask: Task<Void, Never>?
+    private var folderScanTask: Task<Void, Never>?
+    private var folderMetadataByID: [String: PhotoMetadata] = [:]
+    private var folderReportsByID: [String: PhotoCoachReport] = [:]
 
     init() {
         if let data = UserDefaults.standard.data(forKey: Self.cameraProfileDefaultsKey),
@@ -56,26 +67,88 @@ final class ViewerViewModel {
         if let data = try? JSONEncoder().encode(profile) {
             UserDefaults.standard.set(data, forKey: Self.cameraProfileDefaultsKey)
         }
+        recomputeFolderReports()
         recomputeCoachReport()
     }
 
     func setGenre(_ genre: SceneGenre) {
         guard selectedGenre != genre else { return }
         selectedGenre = genre
+        recomputeFolderReports()
         recomputeCoachReport()
     }
 
     func recomputeCoachReport() {
-        guard currentMetadata != nil || currentHistogramResult != nil else {
+        guard currentMetadata != nil || currentHistogramResult != nil || currentVisionResult != nil else {
             currentCoachReport = nil
             return
         }
-        currentCoachReport = coachEngine.analyze(
+        let report = coachEngine.analyze(
             metadata: currentMetadata ?? PhotoMetadata(),
             histogram: currentHistogramResult?.histogram,
+            vision: currentVisionResult,
             profile: cameraProfile,
             genre: selectedGenre
         )
+        currentCoachReport = report
+
+        if let asset = currentAsset {
+            folderReportsByID[asset.id] = report
+            folderSeverities[asset.id] = report.overallSeverity
+            if let metadata = currentMetadata {
+                folderMetadataByID[asset.id] = metadata
+            }
+            refreshSessionSummary()
+        }
+    }
+
+    private func recomputeFolderReports() {
+        guard !folderMetadataByID.isEmpty else { return }
+        var updatedReports: [String: PhotoCoachReport] = [:]
+        var updatedSeverities: [String: FindingSeverity] = [:]
+        for (id, metadata) in folderMetadataByID {
+            let report = coachEngine.analyze(
+                metadata: metadata,
+                histogram: nil,
+                vision: nil,
+                profile: cameraProfile,
+                genre: selectedGenre
+            )
+            updatedReports[id] = report
+            updatedSeverities[id] = report.overallSeverity
+        }
+        folderReportsByID = updatedReports
+        folderSeverities = updatedSeverities
+        refreshSessionSummary()
+    }
+
+    private func refreshSessionSummary() {
+        guard hasAssets else {
+            sessionSummary = nil
+            return
+        }
+        sessionSummary = SessionSummaryAggregator.aggregate(
+            totalPhotos: assets.count,
+            reportsByID: folderReportsByID,
+            metadataByID: folderMetadataByID,
+            profile: cameraProfile
+        )
+    }
+
+    var filteredFilmstripItems: [(index: Int, asset: PhotoAsset)] {
+        if !showOnlyIssuesInFilmstrip {
+            return assets.enumerated().map { (index: $0.offset, asset: $0.element) }
+        }
+        return assets.enumerated().compactMap { index, asset in
+            if let severity = folderSeverities[asset.id], severity >= .warning {
+                return (index: index, asset: asset)
+            }
+            return nil
+        }
+    }
+
+    var folderIssueCount: Int {
+        folderSeverities.values.filter { $0 >= .warning }.count
     }
 
     var currentAsset: PhotoAsset? {
@@ -163,14 +236,25 @@ final class ViewerViewModel {
             metadataTask = nil
             histogramTask?.cancel()
             histogramTask = nil
+            visionTask?.cancel()
+            visionTask = nil
+            folderScanTask?.cancel()
+            folderScanTask = nil
 
             folderURL = result.folderURL
             assets = result.assets
             currentDecoded = nil
             currentMetadata = nil
             currentHistogramResult = nil
+            currentVisionResult = nil
             currentCoachReport = nil
             isLoadingHistogram = false
+            isLoadingVision = false
+            folderMetadataByID.removeAll()
+            folderReportsByID.removeAll()
+            folderSeverities.removeAll()
+            sessionSummary = nil
+            showOnlyIssuesInFilmstrip = false
             resetZoom(animated: false)
 
             Task {
@@ -186,6 +270,7 @@ final class ViewerViewModel {
                     result.assets.firstIndex(where: { $0.id == id })
                 } ?? 0
                 select(index: initialIndex, forceReload: true)
+                startBackgroundFolderScan(for: result.assets)
             }
         } catch {
             statusMessage = error.localizedDescription
@@ -226,10 +311,13 @@ final class ViewerViewModel {
         loadTask?.cancel()
         metadataTask?.cancel()
         histogramTask?.cancel()
+        visionTask?.cancel()
         currentMetadata = nil
         currentHistogramResult = nil
+        currentVisionResult = nil
         currentCoachReport = nil
         isLoadingHistogram = false
+        isLoadingVision = false
 
         let asset = assets[clamped]
         let expectedIndex = clamped
@@ -253,6 +341,7 @@ final class ViewerViewModel {
                 self.currentDecoded = cached
                 self.isLoadingImage = false
                 self.startHistogramAnalysis(assetID: expectedID, image: cached.image, expectedIndex: expectedIndex)
+                self.startVisionAnalysis(assetID: expectedID, image: cached.image, expectedIndex: expectedIndex)
                 await self.cache.prefetch(around: expectedIndex, in: snapshotAssets, radius: 2)
                 return
             }
@@ -264,11 +353,102 @@ final class ViewerViewModel {
             if let decoded {
                 self.statusMessage = nil
                 self.startHistogramAnalysis(assetID: expectedID, image: decoded.image, expectedIndex: expectedIndex)
+                self.startVisionAnalysis(assetID: expectedID, image: decoded.image, expectedIndex: expectedIndex)
             } else {
                 self.statusMessage = "Не удалось декодировать «\(asset.displayName)»."
             }
             await self.cache.prefetch(around: expectedIndex, in: snapshotAssets, radius: 2)
         }
+    }
+
+    private func startVisionAnalysis(assetID: String, image: CGImage, expectedIndex: Int) {
+        visionTask?.cancel()
+        isLoadingVision = true
+        visionTask = Task { [weak self] in
+            guard let self else { return }
+            if let cached = await self.analysisCache.cachedVision(for: assetID) {
+                guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
+                self.currentVisionResult = cached
+                self.isLoadingVision = false
+                self.recomputeCoachReport()
+                return
+            }
+            let result = await self.analysisCache.vision(for: assetID, image: image)
+            guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
+            self.currentVisionResult = result
+            self.isLoadingVision = false
+            self.recomputeCoachReport()
+        }
+    }
+
+    private func startBackgroundFolderScan(for snapshotAssets: [PhotoAsset]) {
+        folderScanTask?.cancel()
+        refreshSessionSummary()
+        let profileSnapshot = cameraProfile
+        let genreSnapshot = selectedGenre
+        let engine = coachEngine
+
+        folderScanTask = Task(priority: .utility) { [weak self] in
+            guard let self else { return }
+            var batchMetadata: [String: PhotoMetadata] = [:]
+            var batchReports: [String: PhotoCoachReport] = [:]
+            var processed = 0
+
+            for asset in snapshotAssets {
+                if Task.isCancelled { return }
+                let metadata = await self.analysisCache.metadata(for: asset)
+                if Task.isCancelled { return }
+                let report = engine.analyze(
+                    metadata: metadata,
+                    histogram: nil,
+                    vision: nil,
+                    profile: profileSnapshot,
+                    genre: genreSnapshot
+                )
+                batchMetadata[asset.id] = metadata
+                batchReports[asset.id] = report
+                processed += 1
+
+                if processed % 20 == 0 {
+                    self.mergeFolderScanBatch(metadata: batchMetadata, reports: batchReports)
+                    batchMetadata.removeAll(keepingCapacity: true)
+                    batchReports.removeAll(keepingCapacity: true)
+                }
+            }
+
+            if !batchMetadata.isEmpty {
+                self.mergeFolderScanBatch(metadata: batchMetadata, reports: batchReports)
+            }
+            self.refreshSessionSummary()
+        }
+    }
+
+    private func mergeFolderScanBatch(
+        metadata: [String: PhotoMetadata],
+        reports: [String: PhotoCoachReport]
+    ) {
+        for (id, meta) in metadata {
+            folderMetadataByID[id] = meta
+        }
+        for (id, report) in reports {
+            // Preserve deeper report (with histogram/vision) for the currently selected photo.
+            if id == currentAsset?.id, currentCoachReport != nil {
+                continue
+            }
+            folderReportsByID[id] = report
+            folderSeverities[id] = report.overallSeverity
+        }
+        refreshSessionSummary()
+    }
+
+    func selectFirstAsset(withCategory category: FindingCategory) {
+        guard let targetIndex = assets.firstIndex(where: { asset in
+            folderReportsByID[asset.id]?.findings.contains(where: { $0.category == category && $0.severity >= .warning }) == true
+        }) else {
+            return
+        }
+        isSessionSummaryPresented = false
+        select(index: targetIndex)
     }
 
     private func startHistogramAnalysis(assetID: String, image: CGImage, expectedIndex: Int) {
@@ -329,6 +509,43 @@ final class ViewerViewModel {
 
     func toggleGridOverlay() {
         isGridOverlayVisible.toggle()
+    }
+
+    func toggleVisionOverlay() {
+        isVisionOverlayVisible.toggle()
+    }
+
+    func toggleSessionSummary() {
+        isSessionSummaryPresented.toggle()
+    }
+
+    func zoomToPrimarySubject() {
+        if isZoomed {
+            resetZoom(animated: true)
+            return
+        }
+        guard let focus = currentVisionResult?.primaryFocusPoint else {
+            zoomToActualSize()
+            return
+        }
+        zoomToNormalizedPoint(CGPoint(x: focus.x, y: focus.y))
+    }
+
+    func zoomToNormalizedPoint(_ point: CGPoint) {
+        let targetScale = actualSizeScale
+        guard targetScale > 1.01, fitSize.width > 0, fitSize.height > 0 else {
+            zoomScale = 1.0
+            panOffset = .zero
+            return
+        }
+        let dxFromCenter = (point.x - 0.5) * fitSize.width
+        let dyFromCenter = (point.y - 0.5) * fitSize.height
+        let desiredOffset = CGSize(
+            width: -dxFromCenter * targetScale,
+            height: -dyFromCenter * targetScale
+        )
+        zoomScale = targetScale
+        panOffset = clampedPanOffset(desiredOffset, forScale: targetScale)
     }
 
     func toggleCleanMode() {
@@ -436,6 +653,12 @@ final class ViewerViewModel {
             return true
         case ViewerKeyCode.keyG:
             toggleGridOverlay()
+            return true
+        case ViewerKeyCode.keyF:
+            zoomToPrimarySubject()
+            return true
+        case ViewerKeyCode.keyV:
+            toggleVisionOverlay()
             return true
         case ViewerKeyCode.keyZ:
             toggleFitAndActualSize()

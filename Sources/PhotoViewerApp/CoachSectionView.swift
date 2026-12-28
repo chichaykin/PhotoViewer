@@ -68,14 +68,34 @@ struct CoachSectionView: View {
                 } else {
                     CoachVerdictBanner(report: report, requestedGenre: viewModel.selectedGenre)
 
+                    if viewModel.isLoadingVision {
+                        HStack(spacing: 6) {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .tint(.white.opacity(0.6))
+                            Text("Проверка резкости и горизонта (Vision)…")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.white.opacity(0.55))
+                        }
+                    }
+
                     if !report.findings.isEmpty {
                         VStack(spacing: 8) {
                             ForEach(report.findings) { finding in
                                 CoachFindingCard(
                                     finding: finding,
                                     isZebraVisible: viewModel.isZebraOverlayVisible,
+                                    isVisionVisible: viewModel.isVisionOverlayVisible,
                                     onToggleZebra: {
                                         viewModel.toggleZebraOverlay()
+                                    },
+                                    onToggleVision: {
+                                        viewModel.toggleVisionOverlay()
+                                    },
+                                    onZoomToSubject: {
+                                        withAnimation(.easeInOut(duration: 0.2)) {
+                                            viewModel.zoomToPrimarySubject()
+                                        }
                                     }
                                 )
                             }
@@ -168,7 +188,10 @@ private struct CoachVerdictBanner: View {
 private struct CoachFindingCard: View {
     let finding: CoachFinding
     let isZebraVisible: Bool
+    let isVisionVisible: Bool
     let onToggleZebra: () -> Void
+    let onToggleVision: () -> Void
+    let onZoomToSubject: () -> Void
 
     private var accentColor: Color {
         switch finding.severity {
@@ -196,6 +219,14 @@ private struct CoachFindingCard: View {
 
     private var isClippingFinding: Bool {
         finding.category == .highlightClipping || finding.category == .shadowClipping
+    }
+
+    private var isSharpnessFinding: Bool {
+        finding.category == .subjectSharpness
+    }
+
+    private var isHorizonFinding: Bool {
+        finding.category == .horizonTilt
     }
 
     var body: some View {
@@ -252,6 +283,60 @@ private struct CoachFindingCard: View {
                         .padding(.vertical, 3.5)
                         .background(
                             isZebraVisible ? Color.white : Color.white.opacity(0.12),
+                            in: Capsule()
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if isSharpnessFinding {
+                    HStack(spacing: 6) {
+                        Button(action: onZoomToSubject) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "viewfinder.circle")
+                                    .font(.system(size: 9.5))
+                                Text("На лицо 100% (F)")
+                                    .font(.system(size: 10.2, weight: .semibold))
+                            }
+                            .foregroundStyle(.white.opacity(0.92))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3.5)
+                            .background(.white.opacity(0.12), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+
+                        Button(action: onToggleVision) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "person.crop.rectangle")
+                                    .font(.system(size: 9.5))
+                                Text(isVisionVisible ? "Скрыть (V)" : "Рамки (V)")
+                                    .font(.system(size: 10.2, weight: .semibold))
+                            }
+                            .foregroundStyle(isVisionVisible ? .black : .white.opacity(0.9))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3.5)
+                            .background(
+                                isVisionVisible ? Color.white : Color.white.opacity(0.12),
+                                in: Capsule()
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if isHorizonFinding {
+                    Button(action: onToggleVision) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "level")
+                                .font(.system(size: 9.5))
+                            Text(isVisionVisible ? "Скрыть горизонт (V)" : "Горизонт (V)")
+                                .font(.system(size: 10.2, weight: .semibold))
+                        }
+                        .foregroundStyle(isVisionVisible ? .black : .white.opacity(0.9))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3.5)
+                        .background(
+                            isVisionVisible ? Color.white : Color.white.opacity(0.12),
                             in: Capsule()
                         )
                     }

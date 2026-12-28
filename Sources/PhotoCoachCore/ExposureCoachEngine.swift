@@ -6,12 +6,13 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
     public func analyze(
         metadata: PhotoMetadata,
         histogram: HistogramData?,
+        vision: VisionAnalysisResult?,
         profile: CameraProfile,
         genre: SceneGenre
     ) -> PhotoCoachReport {
         let effectiveGenre = Self.resolveEffectiveGenre(requested: genre, metadata: metadata, profile: profile)
 
-        let hasAnyData = metadata.hasShootingMetadata || histogram != nil
+        let hasAnyData = metadata.hasShootingMetadata || histogram != nil || vision != nil
         guard hasAnyData else {
             return PhotoCoachReport(
                 findings: [],
@@ -201,16 +202,19 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                     )
                 )
             } else if f <= 1.8 {
-                findings.append(
-                    CoachFinding(
-                        id: "aperture.shallow_dof",
-                        category: .apertureDOF,
-                        severity: .tip,
-                        title: "Очень тонкая ГРИП на \(fStr)",
-                        explanation: "На сверхсветосильной диафрагме в зоне резкости помещается всего пара сантиметров — легко промахнуться мимо глаз или потерять резкость на втором человеке.",
-                        recommendation: "Проверьте фокус на 100% (клавиша Z). Для парных или репортажных портретов надёжнее f/2.2–f/2.8."
+                let faceConfirmedSharp = vision?.primaryFace?.sharpnessLevel == .sharp
+                if !faceConfirmedSharp {
+                    findings.append(
+                        CoachFinding(
+                            id: "aperture.shallow_dof",
+                            category: .apertureDOF,
+                            severity: .tip,
+                            title: "Очень тонкая ГРИП на \(fStr)",
+                            explanation: "На сверхсветосильной диафрагме в зоне резкости помещается всего пара сантиметров — легко промахнуться мимо глаз или потерять резкость на втором человеке.",
+                            recommendation: "Проверьте фокус на 100% (клавиша Z или F). Для парных или репортажных портретов надёжнее f/2.2–f/2.8."
+                        )
                     )
-                )
+                }
             }
         }
 
@@ -287,6 +291,64 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                     )
                 )
             }
+        }
+
+        // 6. Apple Vision — Subject / Face Sharpness (ignoring bokeh background)
+        if let primary = vision?.primarySubject, primary.sharpnessLevel == .soft {
+            let subjectLabel = primary.kind == .face ? "на лице" : "на главном объекте"
+            if hasShutterShakeWarning {
+                findings.append(
+                    CoachFinding(
+                        id: "vision.subject_blur_shake",
+                        category: .subjectSharpness,
+                        severity: .critical,
+                        title: "Подтверждённый смаз \(subjectLabel)",
+                        explanation: "Детализация \(subjectLabel) заметно снижена (оценка резкости \(Int((primary.sharpnessScore * 100).rounded()))%), что напрямую совпадает с риском длинной выдержки.",
+                        recommendation: "Укоротите выдержку до безопасного порога и проверьте кадр на 100% (клавиша F)."
+                    )
+                )
+            } else if primary.kind == .face, let f = metadata.fNumber, f <= 2.0 {
+                let fStr = metadata.formattedAperture ?? "—"
+                findings.append(
+                    CoachFinding(
+                        id: "vision.face_soft_shallow_dof",
+                        category: .subjectSharpness,
+                        severity: .warning,
+                        title: "Мягкий фокус на лице (\(fStr))",
+                        explanation: "На сверхширокой диафрагме \(fStr) очень тонкая глубина резкости — фокус мог сместиться чуть вперёд или назад от глаз.",
+                        recommendation: "Проверьте глаза на 100% (клавиша F). В похожем сюжете используйте Eye-AF или прикройте диафрагму до f/2.2–f/2.8."
+                    )
+                )
+            } else {
+                findings.append(
+                    CoachFinding(
+                        id: "vision.subject_soft",
+                        category: .subjectSharpness,
+                        severity: .warning,
+                        title: "Пониженная резкость \(subjectLabel)",
+                        explanation: "Анализ Apple Vision показывает невысокую микрорезкость \(subjectLabel) (оценка \(Int((primary.sharpnessScore * 100).rounded()))%). Возможно, промах автофокуса, движение или мягкая оптика.",
+                        recommendation: "Увеличьте область объекта на 100% (клавиша F) или включите рамки (V) для визуальной проверки."
+                    )
+                )
+            }
+        }
+
+        // 7. Apple Vision — Tilted Horizon
+        if let vision, vision.hasSignificantHorizonTilt, let angle = vision.horizonAngleDegrees {
+            let absAngle = abs(angle)
+            let angleStr = String(format: "%.1f°", absAngle)
+            let direction = angle > 0 ? "вправо" : "влево"
+            let severity: FindingSeverity = absAngle >= 2.5 ? .warning : .tip
+            findings.append(
+                CoachFinding(
+                    id: "vision.horizon_tilt",
+                    category: .horizonTilt,
+                    severity: severity,
+                    title: "Горизонт завален на \(angleStr) \(direction)",
+                    explanation: "Apple Vision определил наклон линии горизонта на \(angleStr) (уверенность \(Int((vision.horizonConfidence * 100).rounded()))%).",
+                    recommendation: "Включите сетку третей (G) или линию горизонта (V) для оценки. При съёмке ориентируйтесь по электронному уровню камеры, а в редакторе выровняйте кадр на \(angleStr)."
+                )
+            )
         }
 
         let sortedFindings = findings.sorted { lhs, rhs in

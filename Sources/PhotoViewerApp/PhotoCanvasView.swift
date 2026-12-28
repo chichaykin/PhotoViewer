@@ -1,4 +1,5 @@
 import AppKit
+import PhotoCoachCore
 import SwiftUI
 
 struct PhotoCanvasView: View {
@@ -32,6 +33,12 @@ struct PhotoCanvasView: View {
 
                         if viewModel.isGridOverlayVisible {
                             RuleOfThirdsGridView(zoomScale: viewModel.zoomScale)
+                                .allowsHitTesting(false)
+                        }
+
+                        if viewModel.isVisionOverlayVisible,
+                           let vision = viewModel.currentVisionResult {
+                            VisionOverlayView(result: vision, zoomScale: viewModel.zoomScale)
                                 .allowsHitTesting(false)
                         }
                     }
@@ -156,6 +163,96 @@ private struct RuleOfThirdsGridView: View {
             // Faint outer frame border
             let border = Path(CGRect(origin: .zero, size: size))
             context.stroke(border, with: .color(.white.opacity(0.35)), lineWidth: 1.0 * invScale)
+        }
+    }
+}
+
+private struct VisionOverlayView: View {
+    let result: VisionAnalysisResult
+    let zoomScale: CGFloat
+
+    var body: some View {
+        GeometryReader { geometry in
+            let w = geometry.size.width
+            let h = geometry.size.height
+            let invScale = 1.0 / max(1.0, zoomScale)
+
+            ZStack(alignment: .topLeading) {
+                ForEach(result.subjects) { subject in
+                    let color = sharpnessColor(subject.sharpnessLevel)
+                    let rect = CGRect(
+                        x: subject.boundingBox.x * w,
+                        y: subject.boundingBox.y * h,
+                        width: subject.boundingBox.width * w,
+                        height: subject.boundingBox.height * h
+                    )
+                    let label = "\(subject.kind.localizedNameRU) · \(subject.sharpnessLevel.localizedNameRU)"
+
+                    ZStack(alignment: .topLeading) {
+                        RoundedRectangle(cornerRadius: 6 * invScale, style: .continuous)
+                            .strokeBorder(color, lineWidth: 2.0 * invScale)
+                            .background(color.opacity(0.06), in: RoundedRectangle(cornerRadius: 6 * invScale, style: .continuous))
+                            .frame(width: rect.width, height: rect.height)
+
+                        Text(label)
+                            .font(.system(size: max(9, 11 * invScale), weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6 * invScale)
+                            .padding(.vertical, 2 * invScale)
+                            .background(color.opacity(0.88), in: Capsule())
+                            .offset(y: -(20 * invScale))
+                    }
+                    .position(x: rect.midX, y: rect.midY)
+                }
+
+                if result.hasSignificantHorizonTilt, let angle = result.horizonAngleDegrees {
+                    Canvas { context, size in
+                        let cx = size.width / 2.0
+                        let cy = size.height / 2.0
+                        let halfLength = min(size.width * 0.32, 260)
+
+                        // Horizontal dashed reference
+                        var refPath = Path()
+                        refPath.move(to: CGPoint(x: cx - halfLength, y: cy))
+                        refPath.addLine(to: CGPoint(x: cx + halfLength, y: cy))
+                        context.stroke(
+                            refPath,
+                            with: .color(.white.opacity(0.5)),
+                            style: StrokeStyle(lineWidth: 1.0 * invScale, dash: [6 * invScale, 5 * invScale])
+                        )
+
+                        // Detected tilted horizon line
+                        let radians = angle * .pi / 180.0
+                        let dx = cos(radians) * halfLength
+                        let dy = sin(radians) * halfLength
+                        var tiltPath = Path()
+                        tiltPath.move(to: CGPoint(x: cx - dx, y: cy - dy))
+                        tiltPath.addLine(to: CGPoint(x: cx + dx, y: cy + dy))
+                        context.stroke(tiltPath, with: .color(.black.opacity(0.5)), lineWidth: 3.5 * invScale)
+                        context.stroke(tiltPath, with: .color(Color(red: 1.0, green: 0.72, blue: 0.22)), lineWidth: 2.0 * invScale)
+                    }
+
+                    Text(String(format: "Горизонт %+.1f°", angle))
+                        .font(.system(size: max(9, 11 * invScale), weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 8 * invScale)
+                        .padding(.vertical, 3 * invScale)
+                        .background(Color(red: 1.0, green: 0.72, blue: 0.22), in: Capsule())
+                        .position(x: w / 2.0, y: (h / 2.0) - 22 * invScale)
+                }
+            }
+            .frame(width: w, height: h)
+        }
+    }
+
+    private func sharpnessColor(_ level: SharpnessLevel) -> Color {
+        switch level {
+        case .sharp:
+            return Color(red: 0.22, green: 0.85, blue: 0.48)
+        case .moderate:
+            return Color(red: 1.0, green: 0.72, blue: 0.22)
+        case .soft:
+            return Color(red: 1.0, green: 0.30, blue: 0.26)
         }
     }
 }

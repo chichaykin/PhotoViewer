@@ -58,6 +58,25 @@ struct PhotoViewerApp: App {
 
                 Divider()
 
+                Button("Зум 100% на лицо / объект") {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        viewModel.zoomToPrimarySubject()
+                    }
+                }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
+
+                Button(viewModel.isVisionOverlayVisible ? "Скрыть рамки и горизонт" : "Показать рамки и горизонт") {
+                    viewModel.toggleVisionOverlay()
+                }
+                .keyboardShortcut("v", modifiers: [.command, .shift])
+
+                Button("Итоги съёмки…") {
+                    viewModel.isSessionSummaryPresented = true
+                }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+
+                Divider()
+
                 Button(viewModel.isFilmstripVisible ? "Скрыть ленту миниатюр" : "Показать ленту миниатюр") {
                     withAnimation(.easeOut(duration: 0.18)) {
                         viewModel.toggleFilmstrip()
@@ -127,6 +146,9 @@ private struct ViewerRootView: View {
                     .padding(18)
                     .allowsHitTesting(false)
             }
+        }
+        .sheet(isPresented: $viewModel.isSessionSummaryPresented) {
+            SessionSummaryView(viewModel: viewModel)
         }
         .onAppear {
             keyboardMonitor.start { event in

@@ -85,6 +85,23 @@ struct TopHUDBar: View {
                 }
 
                 HUDIconButton(
+                    systemName: "viewfinder.circle",
+                    help: "Зум 100% на лицо / объект (F)"
+                ) {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        viewModel.zoomToPrimarySubject()
+                    }
+                }
+
+                HUDIconButton(
+                    systemName: "person.crop.rectangle",
+                    isActive: viewModel.isVisionOverlayVisible,
+                    help: "Рамки резкости и горизонт Vision (V)"
+                ) {
+                    viewModel.toggleVisionOverlay()
+                }
+
+                HUDIconButton(
                     systemName: "sun.max.trianglebadge.exclamationmark",
                     isActive: viewModel.isZebraOverlayVisible,
                     help: "Подсветка пересветов и теней («зебра», J)"
@@ -118,6 +135,14 @@ struct TopHUDBar: View {
                     withAnimation(.easeOut(duration: 0.18)) {
                         viewModel.toggleFilmstrip()
                     }
+                }
+
+                HUDIconButton(
+                    systemName: "chart.bar.doc.horizontal",
+                    isActive: viewModel.isSessionSummaryPresented,
+                    help: "Итоги съёмки по папке"
+                ) {
+                    viewModel.toggleSessionSummary()
                 }
 
                 HUDIconButton(
@@ -262,6 +287,8 @@ struct WelcomeEmptyView: View {
                     ShortcutBadge(keys: "G", label: "Сетка")
                 }
                 HStack(spacing: 18) {
+                    ShortcutBadge(keys: "F", label: "Лицо 100%")
+                    ShortcutBadge(keys: "V", label: "Рамки Vision")
                     ShortcutBadge(keys: "T", label: "Лента")
                     ShortcutBadge(keys: "Tab", label: "Чистый экран")
                     ShortcutBadge(keys: "⌘⌃F", label: "Полный экран")

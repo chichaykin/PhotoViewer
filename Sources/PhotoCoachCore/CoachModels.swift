@@ -122,7 +122,25 @@ public protocol PhotoAnalyzerProtocol: Sendable {
     func analyze(
         metadata: PhotoMetadata,
         histogram: HistogramData?,
+        vision: VisionAnalysisResult?,
         profile: CameraProfile,
         genre: SceneGenre
     ) -> PhotoCoachReport
+}
+
+public extension PhotoAnalyzerProtocol {
+    func analyze(
+        metadata: PhotoMetadata,
+        histogram: HistogramData?,
+        profile: CameraProfile,
+        genre: SceneGenre
+    ) -> PhotoCoachReport {
+        analyze(
+            metadata: metadata,
+            histogram: histogram,
+            vision: nil,
+            profile: profile,
+            genre: genre
+        )
+    }
 }
