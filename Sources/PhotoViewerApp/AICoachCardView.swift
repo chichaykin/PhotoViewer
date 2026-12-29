@@ -319,6 +319,42 @@ private struct AICoachSettingsPopoverView: View {
 
     @State private var draftSettings: AICoachSettings = AICoachSettings()
     @State private var draftCredentials: AICoachCredentials = AICoachCredentials()
+    @State private var fetchedGeminiModels: [String] = []
+    @State private var fetchedOpenAIModels: [String] = []
+    @State private var isFetchingModels: Bool = false
+    @State private var fetchModelsError: String?
+
+    private var activeFetchedModels: [String] {
+        draftSettings.provider == .gemini ? fetchedGeminiModels : fetchedOpenAIModels
+    }
+
+    private var activeRecommendedPresets: [String] {
+        draftSettings.provider == .gemini
+            ? AICoachSettings.geminiModelPresets
+            : AICoachSettings.ollamaModelPresets
+    }
+
+    private var activeChipModels: [String] {
+        if !activeFetchedModels.isEmpty {
+            return Array(activeFetchedModels.prefix(6))
+        }
+        return activeRecommendedPresets
+    }
+
+    private var activeModelBinding: Binding<String> {
+        Binding(
+            get: {
+                draftSettings.provider == .gemini ? draftSettings.geminiModel : draftSettings.openAIModel
+            },
+            set: { newValue in
+                if draftSettings.provider == .gemini {
+                    draftSettings.geminiModel = newValue
+                } else {
+                    draftSettings.openAIModel = newValue
+                }
+            }
+        )
+    }
 
     var body: some View {
         let s = viewModel.strings
@@ -339,6 +375,12 @@ private struct AICoachSettingsPopoverView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .onChange(of: draftSettings.provider) { _, _ in
+                    fetchModelsError = nil
+                    if activeFetchedModels.isEmpty {
+                        fetchModels(silent: true)
+                    }
+                }
             }
 
             if draftSettings.provider == .gemini {
@@ -360,27 +402,6 @@ private struct AICoachSettingsPopoverView: View {
                         .font(.system(size: 9.8))
                         .foregroundStyle(.secondary)
                 }
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(s.aiCoachModelTitle)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-
-                    TextField(AICoachSettings.defaultGeminiModel, text: $draftSettings.geminiModel)
-                        .textFieldStyle(.roundedBorder)
-
-                    HStack(spacing: 5) {
-                        ForEach(AICoachSettings.geminiModelPresets, id: \.self) { preset in
-                            Button(preset) {
-                                draftSettings.geminiModel = preset
-                            }
-                            .font(.system(size: 9.8, weight: .medium, design: .monospaced))
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .help(preset)
-                        }
-                    }
-                }
             } else {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(s.aiCoachBaseURLTitle)
@@ -390,19 +411,96 @@ private struct AICoachSettingsPopoverView: View {
                     TextField(AICoachSettings.defaultOpenAIBaseURL, text: $draftSettings.openAIBaseURL)
                         .textFieldStyle(.roundedBorder)
                 }
+            }
 
-                VStack(alignment: .leading, spacing: 5) {
+            // Shared Model selector with live refresh & dropdown menu
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
                     Text(s.aiCoachModelTitle)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
 
-                    TextField(AICoachSettings.defaultOpenAIModel, text: $draftSettings.openAIModel)
-                        .textFieldStyle(.roundedBorder)
+                    Spacer(minLength: 4)
 
+                    if !activeFetchedModels.isEmpty {
+                        Text(s.aiCoachModelsFetchedCount(activeFetchedModels.count))
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(.green)
+                    }
+
+                    Button {
+                        fetchModels(silent: false)
+                    } label: {
+                        if isFetchingModels {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .frame(width: 16, height: 16)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .frame(width: 18, height: 18)
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(isFetchingModels)
+                    .help(s.aiCoachRefreshModelsHelp)
+                }
+
+                HStack(spacing: 4) {
+                    TextField(
+                        draftSettings.provider == .gemini
+                            ? AICoachSettings.defaultGeminiModel
+                            : AICoachSettings.defaultOpenAIModel,
+                        text: activeModelBinding
+                    )
+                    .textFieldStyle(.roundedBorder)
+
+                    Menu {
+                        if !activeFetchedModels.isEmpty {
+                            Section(s.aiCoachServerModelsLabel) {
+                                ForEach(activeFetchedModels, id: \.self) { model in
+                                    Button {
+                                        activeModelBinding.wrappedValue = model
+                                    } label: {
+                                        if activeModelBinding.wrappedValue == model {
+                                            Label(model, systemImage: "checkmark")
+                                        } else {
+                                            Text(model)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Section(s.aiCoachRecommendedPresetsLabel) {
+                            ForEach(activeRecommendedPresets, id: \.self) { preset in
+                                Button {
+                                    activeModelBinding.wrappedValue = preset
+                                } label: {
+                                    if activeModelBinding.wrappedValue == preset {
+                                        Label(preset, systemImage: "checkmark")
+                                    } else {
+                                        Text(preset)
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .frame(width: 24, height: 22)
+                    }
+                    .menuStyle(.borderedButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(s.aiCoachSelectModelMenuHelp)
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
-                        ForEach(AICoachSettings.ollamaModelPresets, id: \.self) { preset in
+                        ForEach(activeChipModels, id: \.self) { preset in
                             Button(preset) {
-                                draftSettings.openAIModel = preset
+                                activeModelBinding.wrappedValue = preset
                             }
                             .font(.system(size: 9.8, weight: .medium, design: .monospaced))
                             .buttonStyle(.bordered)
@@ -412,6 +510,15 @@ private struct AICoachSettingsPopoverView: View {
                     }
                 }
 
+                if let fetchModelsError {
+                    Text(fetchModelsError)
+                        .font(.system(size: 9.8))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            if draftSettings.provider == .openAICompatible {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(s.aiCoachAPIKeyOptionalTitle)
                         .font(.system(size: 11, weight: .medium))
@@ -445,10 +552,49 @@ private struct AICoachSettingsPopoverView: View {
             }
         }
         .padding(14)
-        .frame(width: 310)
+        .frame(width: 340)
         .onAppear {
             draftSettings = viewModel.aiCoachSettings
             draftCredentials = viewModel.aiCredentials
+            fetchModels(silent: true)
+        }
+    }
+
+    private func fetchModels(silent: Bool) {
+        let provider = draftSettings.provider
+        if silent && provider == .gemini
+            && AICoachCredentialsStore.effectiveGeminiAPIKey(credentials: draftCredentials) == nil {
+            return
+        }
+
+        let settingsSnapshot = draftSettings
+        let credentialsSnapshot = draftCredentials
+        isFetchingModels = true
+        if !silent {
+            fetchModelsError = nil
+        }
+
+        Task {
+            do {
+                let models = try await AICoachService.fetchAvailableModels(
+                    settings: settingsSnapshot,
+                    credentials: credentialsSnapshot
+                )
+                isFetchingModels = false
+                if provider == .gemini {
+                    fetchedGeminiModels = models
+                } else {
+                    fetchedOpenAIModels = models
+                }
+                if !silent {
+                    fetchModelsError = nil
+                }
+            } catch {
+                isFetchingModels = false
+                if !silent {
+                    fetchModelsError = error.localizedDescription
+                }
+            }
         }
     }
 }

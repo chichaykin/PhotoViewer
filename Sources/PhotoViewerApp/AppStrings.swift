@@ -314,6 +314,17 @@ struct AppStrings: Sendable {
     }
     var aiCoachBaseURLTitle: String { t("URL сервера (Ollama / OpenAI)", "Server URL (Ollama / OpenAI)") }
     var aiCoachModelTitle: String { t("Модель", "Model") }
+    var aiCoachRefreshModelsHelp: String {
+        t("Загрузить актуальный список моделей с сервера", "Fetch live list of available models from server")
+    }
+    var aiCoachSelectModelMenuHelp: String {
+        t("Выбрать модель из списка", "Choose a model from the list")
+    }
+    func aiCoachModelsFetchedCount(_ count: Int) -> String {
+        t("Найдено на сервере: \(count)", "Found on server: \(count)")
+    }
+    var aiCoachRecommendedPresetsLabel: String { t("Рекомендуемые", "Recommended") }
+    var aiCoachServerModelsLabel: String { t("Доступные на сервере", "Available on server") }
     var aiCoachSaveAndRunButton: String { t("Сохранить и спросить AI", "Save & Ask AI") }
     var aiCoachSaveButton: String { t("Сохранить", "Save") }
     var aiCoachSaveAndRunHelp: String {

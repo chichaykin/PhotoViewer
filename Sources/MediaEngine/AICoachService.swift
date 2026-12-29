@@ -35,6 +35,94 @@ public enum AICoachService {
     private static let maxUploadEdge = 1280
     private static let uploadJPEGQuality = 0.82
     private static let requestTimeout: TimeInterval = 90
+    private static let modelListTimeout: TimeInterval = 12
+
+    public static func fetchAvailableModels(
+        settings: AICoachSettings,
+        credentials: AICoachCredentials
+    ) async throws -> [String] {
+        switch settings.provider {
+        case .gemini:
+            guard let apiKey = AICoachCredentialsStore.effectiveGeminiAPIKey(credentials: credentials) else {
+                throw AICoachServiceError.missingGeminiAPIKey
+            }
+            guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100") else {
+                throw AICoachServiceError.invalidBaseURL
+            }
+            var request = URLRequest(url: url, timeoutInterval: modelListTimeout)
+            request.httpMethod = "GET"
+            request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                throw AICoachServiceError.invalidResponseFormat
+            }
+            guard (200...299).contains(http.statusCode) else {
+                throw AICoachServiceError.httpError(
+                    statusCode: http.statusCode,
+                    message: extractErrorMessage(from: data)
+                )
+            }
+            return AICoachModelListParser.parseGeminiModels(jsonData: data)
+
+        case .openAICompatible:
+            let trimmed = settings.openAIBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let baseURL = URL(string: trimmed),
+                  let scheme = baseURL.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https",
+                  baseURL.host != nil else {
+                throw AICoachServiceError.invalidBaseURL
+            }
+
+            let apiKey = AICoachCredentialsStore.effectiveOpenAIAPIKey(credentials: credentials)
+            let modelsURL = normalizeOpenAIModelsURL(from: baseURL)
+
+            var request = URLRequest(url: modelsURL, timeoutInterval: modelListTimeout)
+            request.httpMethod = "GET"
+            if let apiKey, !apiKey.isEmpty {
+                request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+            }
+
+            var lastError: Error?
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                if let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+                    let parsed = AICoachModelListParser.parseOpenAIOrOllamaModels(jsonData: data)
+                    if !parsed.isEmpty {
+                        return parsed
+                    }
+                } else if let http = response as? HTTPURLResponse {
+                    lastError = AICoachServiceError.httpError(
+                        statusCode: http.statusCode,
+                        message: extractErrorMessage(from: data)
+                    )
+                }
+            } catch {
+                lastError = error
+            }
+
+            // Fallback to Ollama native /api/tags endpoint.
+            if let tagsURL = ollamaNativeTagsURL(from: baseURL) {
+                var tagsRequest = URLRequest(url: tagsURL, timeoutInterval: modelListTimeout)
+                tagsRequest.httpMethod = "GET"
+                let (data, response) = try await URLSession.shared.data(for: tagsRequest)
+                if let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+                    return AICoachModelListParser.parseOpenAIOrOllamaModels(jsonData: data)
+                }
+                if let http = response as? HTTPURLResponse {
+                    throw AICoachServiceError.httpError(
+                        statusCode: http.statusCode,
+                        message: extractErrorMessage(from: data)
+                    )
+                }
+            }
+
+            if let lastError {
+                throw lastError
+            }
+            return []
+        }
+    }
 
     public static func analyze(
         cgImage: CGImage,
@@ -295,6 +383,30 @@ public enum AICoachService {
         let clean = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { throw AICoachServiceError.emptyResponse }
         return clean
+    }
+
+    private static func normalizeOpenAIModelsURL(from baseURL: URL) -> URL {
+        var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
+        let path = baseURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if path.hasSuffix("chat/completions") {
+            let trimmed = String(path.dropLast("chat/completions".count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            components?.path = "/" + (trimmed.isEmpty ? "models" : "\(trimmed)/models")
+            return components?.url ?? baseURL.appendingPathComponent("models")
+        }
+        if path.hasSuffix("v1") {
+            return baseURL.appendingPathComponent("models")
+        }
+        return baseURL.appendingPathComponent("v1/models")
+    }
+
+    private static func ollamaNativeTagsURL(from baseURL: URL) -> URL? {
+        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        components.path = "/api/tags"
+        components.query = nil
+        components.fragment = nil
+        return components.url
     }
 
     private static func normalizeOpenAIChatCompletionsURL(from baseURL: URL) -> URL {

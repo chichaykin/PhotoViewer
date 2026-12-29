@@ -251,4 +251,43 @@ final class CompositionAndAICoachTests: XCTestCase {
         XCTAssertTrue(enPrompts.system.contains("STRICTLY in English"))
         XCTAssertTrue(enPrompts.user.contains("f/2.8"))
     }
+
+    func testAICoachModelListParserFiltersGeminiAndParsesOllamaAndOpenAI() {
+        let geminiJSON = """
+        {
+          "models": [
+            {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/gemini-4-neon", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]},
+            {"name": "models/imagen-3.0-generate-002", "supportedGenerationMethods": ["predict"]},
+            {"name": "models/gemini-2.5-flash-tts", "supportedGenerationMethods": ["generateContent"]}
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let parsedGemini = AICoachModelListParser.parseGeminiModels(jsonData: geminiJSON)
+        XCTAssertEqual(parsedGemini, ["gemini-4-neon", "gemini-3.8-flash", "gemini-2.5-flash"])
+
+        let openAIJSON = """
+        {
+          "data": [
+            {"id": "qwen3-vl:8b"},
+            {"id": "gemma4:12b"},
+            {"id": "qwen3-vl:8b"}
+          ]
+        }
+        """.data(using: .utf8)!
+        XCTAssertEqual(AICoachModelListParser.parseOpenAIOrOllamaModels(jsonData: openAIJSON), ["qwen3-vl:8b", "gemma4:12b"])
+
+        let ollamaJSON = """
+        {
+          "models": [
+            {"name": "gemma4:12b"},
+            {"name": "qwen3-vl:4b"}
+          ]
+        }
+        """.data(using: .utf8)!
+        XCTAssertEqual(AICoachModelListParser.parseOpenAIOrOllamaModels(jsonData: ollamaJSON), ["gemma4:12b", "qwen3-vl:4b"])
+    }
 }

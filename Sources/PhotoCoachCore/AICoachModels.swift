@@ -24,12 +24,24 @@ public enum AICoachProvider: String, CaseIterable, Sendable, Codable, Hashable {
 }
 
 public struct AICoachSettings: Sendable, Codable, Hashable {
-    public static let defaultGeminiModel = "gemini-2.5-flash"
+    public static let defaultGeminiModel = "gemini-3.8-flash"
     public static let defaultOpenAIBaseURL = "http://localhost:11434/v1"
-    public static let defaultOpenAIModel = "gemma3:12b"
+    public static let defaultOpenAIModel = "gemma4:12b"
 
-    public static let geminiModelPresets = ["gemini-2.5-flash", "gemini-2.5-pro"]
-    public static let ollamaModelPresets = ["gemma3:12b", "qwen2.5vl:7b", "llava"]
+    public static let geminiModelPresets = [
+        "gemini-3.8-flash",
+        "gemini-4-neon",
+        "gemini-4-carbon",
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash"
+    ]
+    public static let ollamaModelPresets = [
+        "gemma4:12b",
+        "gemma4:e4b",
+        "qwen3-vl:8b",
+        "qwen3-vl:4b",
+        "gemma3:12b"
+    ]
 
     public var provider: AICoachProvider
     public var geminiModel: String
@@ -346,5 +358,106 @@ public enum AICoachResponseParser {
         guard let value else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+public enum AICoachModelListParser {
+    private static let excludedGeminiSubstrings = [
+        "embedding", "imagen", "veo", "tts", "aqa", "live", "audio"
+    ]
+
+    public static func parseGeminiModels(jsonData: Data) -> [String] {
+        guard let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+              let models = json["models"] as? [[String: Any]] else {
+            return []
+        }
+
+        var seen = Set<String>()
+        var result: [String] = []
+
+        for model in models {
+            guard let rawName = model["name"] as? String else { continue }
+            let methods = model["supportedGenerationMethods"] as? [String] ?? []
+            guard methods.isEmpty || methods.contains("generateContent") else { continue }
+
+            let name = rawName.hasPrefix("models/") ? String(rawName.dropFirst(7)) : rawName
+            let lower = name.lowercased()
+            guard lower.hasPrefix("gemini-") else { continue }
+            guard !excludedGeminiSubstrings.contains(where: { lower.contains($0) }) else { continue }
+
+            if seen.insert(name).inserted {
+                result.append(name)
+            }
+        }
+
+        return result.sorted { lhs, rhs in
+            let lRank = geminiSortRank(lhs)
+            let rRank = geminiSortRank(rhs)
+            if lRank != rRank { return lRank > rRank }
+            return lhs < rhs
+        }
+    }
+
+    public static func parseOpenAIOrOllamaModels(jsonData: Data) -> [String] {
+        guard let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
+            return []
+        }
+
+        var seen = Set<String>()
+        var result: [String] = []
+
+        // OpenAI /v1/models format: {"data": [{"id": "..."}]}
+        if let data = json["data"] as? [[String: Any]] {
+            for item in data {
+                guard let id = (item["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !id.isEmpty else { continue }
+                if seen.insert(id).inserted {
+                    result.append(id)
+                }
+            }
+        }
+
+        // Ollama /api/tags format: {"models": [{"name": "..."}]}
+        if let models = json["models"] as? [[String: Any]] {
+            for item in models {
+                guard let name = (item["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !name.isEmpty else { continue }
+                if seen.insert(name).inserted {
+                    result.append(name)
+                }
+            }
+        }
+
+        return result
+    }
+
+    private static func geminiSortRank(_ modelName: String) -> Double {
+        let lower = modelName.lowercased()
+        let base: Double
+        if lower.hasPrefix("gemini-4") {
+            base = 40.0
+        } else if lower.hasPrefix("gemini-3.8") {
+            base = 38.0
+        } else if lower.hasPrefix("gemini-3.6") {
+            base = 36.0
+        } else if lower.hasPrefix("gemini-3.5") {
+            base = 35.0
+        } else if lower.hasPrefix("gemini-3") {
+            base = 30.0
+        } else if lower.hasPrefix("gemini-2.5") {
+            base = 25.0
+        } else if lower.hasPrefix("gemini-2") {
+            base = 20.0
+        } else {
+            base = 10.0
+        }
+
+        if lower.contains("flash-lite") {
+            return base + 0.1
+        }
+        if lower.contains("flash") {
+            return base + 0.3
+        }
+        return base + 0.2
     }
 }
