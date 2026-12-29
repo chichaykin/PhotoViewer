@@ -179,6 +179,10 @@ private struct CoachVerdictBanner: View {
             : "exclamationmark.triangle.fill"
     }
 
+    private var hasShutterShakeWarning: Bool {
+        report.findings.contains { $0.category == .shutterShake && $0.severity >= .warning }
+    }
+
     private var subtitle: String? {
         var parts: [String] = []
         if requestedGenre == .auto && report.effectiveGenre != .auto {
@@ -186,7 +190,9 @@ private struct CoachVerdictBanner: View {
         }
         if let safe = report.formattedSafeShutter(in: strings.language) {
             if skillLevel == .beginner {
-                parts.append("\(strings.coachBeginnerSafeShutterPrefix) \(safe)")
+                if hasShutterShakeWarning {
+                    parts.append("\(strings.coachBeginnerSafeShutterPrefix) \(safe)")
+                }
             } else {
                 parts.append("\(strings.coachSafeShutterPrefix) \(safe)")
             }
@@ -273,7 +279,7 @@ private struct CoachFindingCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
             // Title
             HStack(alignment: .top, spacing: 7) {
                 Image(systemName: iconName)
@@ -294,12 +300,6 @@ private struct CoachFindingCard: View {
                 .font(.system(size: 11.2))
                 .foregroundStyle(.white.opacity(0.78))
                 .fixedSize(horizontal: false, vertical: true)
-
-            // Visual Gauge (Variant 3)
-            if let gauge = finding.gauge {
-                CoachGaugeView(gauge: gauge, markerColor: accentColor)
-                    .padding(.top, 2)
-            }
 
             // Recommendation + Before/After Table (Variant 1)
             VStack(alignment: .leading, spacing: 6) {
@@ -423,6 +423,11 @@ private struct CoachFindingCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
+            // Visual Gauge (Variant 3)
+            if let gauge = finding.gauge {
+                CoachGaugeView(gauge: gauge, markerColor: accentColor)
+            }
+
             // Camera recipe (Variant 2)
             if let recipe = finding.cameraRecipe {
                 HStack(alignment: .top, spacing: 6) {
@@ -485,7 +490,7 @@ private struct CoachFindingCard: View {
                 }
             }
         }
-        .padding(10)
+        .padding(9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
@@ -508,6 +513,12 @@ private struct CoachGaugeView: View {
 
     var body: some View {
         VStack(spacing: 4) {
+            Text("\(gauge.currentLabel)  →  \(gauge.targetLabel)")
+                .font(.system(size: 9.8, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.86))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .center)
+
             GeometryReader { geo in
                 let width = max(1, geo.size.width)
                 let targetX = width * gauge.targetPosition
@@ -540,14 +551,12 @@ private struct CoachGaugeView: View {
                 Text(gauge.leftLabel)
                     .font(.system(size: 9.2))
                     .foregroundStyle(.white.opacity(0.5))
-                Spacer(minLength: 4)
-                Text("\(gauge.currentLabel)  →  \(gauge.targetLabel)")
-                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.82))
-                Spacer(minLength: 4)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
                 Text(gauge.rightLabel)
                     .font(.system(size: 9.2))
                     .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
             }
         }
         .padding(.horizontal, 6)

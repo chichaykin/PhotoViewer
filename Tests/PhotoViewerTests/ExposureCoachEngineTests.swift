@@ -343,4 +343,121 @@ final class ExposureCoachEngineTests: XCTestCase {
         XCTAssertTrue(shake?.title.contains("резкий") == true)
         XCTAssertTrue(shake?.explanation.contains("удержали камеру") == true)
     }
+
+    func testIsoSuboptimalShutterOnlyBeginnerRussianCopyIsSpecific() {
+        let metadata = PhotoMetadata(
+            exposureTimeSeconds: 1.0 / 125.0,
+            fNumber: 5.0,
+            iso: 6400,
+            focalLengthMM: 30,
+            focalLength35mmEq: 30
+        )
+        let profile = CameraProfile(comfortableISOCeiling: 1600, hasStabilization: true)
+        let report = engine.analyze(
+            metadata: metadata,
+            histogram: nil,
+            vision: nil,
+            profile: profile,
+            genre: .auto,
+            skillLevel: .beginner,
+            language: .russian
+        )
+        let isoFinding = report.findings.first(where: { $0.id == "iso.suboptimal" })
+        XCTAssertNotNil(isoFinding)
+        XCTAssertTrue(isoFinding?.explanation.contains("1/125 с") == true)
+        XCTAssertTrue(isoFinding?.explanation.contains("1/30 с") == true)
+        XCTAssertFalse(isoFinding?.explanation.contains("объектив") == true)
+        XCTAssertTrue(isoFinding?.recommendation.contains("1/125 с") == true)
+        XCTAssertTrue(isoFinding?.recommendation.contains("1/30 с") == true)
+        XCTAssertTrue(isoFinding?.recommendation.contains("1600") == true)
+        XCTAssertFalse(isoFinding?.recommendation.contains("скорость затвора") == true)
+        XCTAssertTrue(isoFinding?.cameraRecipe?.contains("1/30 с") == true)
+        XCTAssertFalse(isoFinding?.cameraRecipe?.contains("ярком свету") == true)
+        XCTAssertEqual(isoFinding?.exposureChanges.first(where: { $0.id == "shutter" })?.didChange, true)
+        XCTAssertEqual(isoFinding?.exposureChanges.first(where: { $0.id == "aperture" })?.didChange, false)
+        XCTAssertEqual(isoFinding?.exposureChanges.first(where: { $0.id == "iso" })?.didChange, true)
+    }
+
+    func testIsoSuboptimalApertureOnlyBeginnerRussianCopyIsSpecific() {
+        let metadata = PhotoMetadata(
+            exposureTimeSeconds: 1.0 / 100.0,
+            fNumber: 11.0,
+            iso: 6400,
+            focalLengthMM: 50,
+            focalLength35mmEq: 50
+        )
+        let profile = CameraProfile(comfortableISOCeiling: 1600, hasStabilization: false)
+        let report = engine.analyze(
+            metadata: metadata,
+            histogram: nil,
+            vision: nil,
+            profile: profile,
+            genre: .portrait,
+            skillLevel: .beginner,
+            language: .russian
+        )
+        let isoFinding = report.findings.first(where: { $0.id == "iso.suboptimal" })
+        XCTAssertNotNil(isoFinding)
+        XCTAssertTrue(isoFinding?.explanation.contains("f/11") == true)
+        XCTAssertFalse(isoFinding?.explanation.contains("выдержка") == true)
+        XCTAssertTrue(isoFinding?.recommendation.contains("f/11") == true)
+        XCTAssertTrue(isoFinding?.recommendation.contains("f/5.6") == true)
+        XCTAssertEqual(isoFinding?.exposureChanges.first(where: { $0.id == "shutter" })?.didChange, false)
+        XCTAssertEqual(isoFinding?.exposureChanges.first(where: { $0.id == "aperture" })?.didChange, true)
+        XCTAssertEqual(isoFinding?.exposureChanges.first(where: { $0.id == "iso" })?.didChange, true)
+    }
+
+    func testIsoSuboptimalBothShutterAndApertureBeginnerRussianCopyMentionsBoth() {
+        let metadata = PhotoMetadata(
+            exposureTimeSeconds: 1.0 / 500.0,
+            fNumber: 11.0,
+            iso: 6400,
+            focalLengthMM: 50,
+            focalLength35mmEq: 50
+        )
+        let profile = CameraProfile(comfortableISOCeiling: 1600, hasStabilization: false)
+        let report = engine.analyze(
+            metadata: metadata,
+            histogram: nil,
+            vision: nil,
+            profile: profile,
+            genre: .portrait,
+            skillLevel: .beginner,
+            language: .russian
+        )
+        let isoFinding = report.findings.first(where: { $0.id == "iso.suboptimal" })
+        XCTAssertNotNil(isoFinding)
+        XCTAssertTrue(isoFinding?.explanation.contains("1/500 с") == true)
+        XCTAssertTrue(isoFinding?.explanation.contains("f/11") == true)
+        XCTAssertTrue(isoFinding?.explanation.contains("f/5.6") == true)
+        XCTAssertEqual(isoFinding?.exposureChanges.first(where: { $0.id == "shutter" })?.didChange, true)
+        XCTAssertEqual(isoFinding?.exposureChanges.first(where: { $0.id == "aperture" })?.didChange, true)
+        XCTAssertEqual(isoFinding?.exposureChanges.first(where: { $0.id == "iso" })?.didChange, true)
+    }
+
+    func testIsoSuboptimalShutterOnlyBeginnerEnglishCopyContainsExactValues() {
+        let metadata = PhotoMetadata(
+            exposureTimeSeconds: 1.0 / 125.0,
+            fNumber: 5.0,
+            iso: 6400,
+            focalLengthMM: 30,
+            focalLength35mmEq: 30
+        )
+        let profile = CameraProfile(comfortableISOCeiling: 1600, hasStabilization: true)
+        let report = engine.analyze(
+            metadata: metadata,
+            histogram: nil,
+            vision: nil,
+            profile: profile,
+            genre: .auto,
+            skillLevel: .beginner,
+            language: .english
+        )
+        let isoFinding = report.findings.first(where: { $0.id == "iso.suboptimal" })
+        XCTAssertNotNil(isoFinding)
+        XCTAssertTrue(isoFinding?.explanation.contains("1/125 s") == true)
+        XCTAssertTrue(isoFinding?.explanation.contains("1/30 s") == true)
+        XCTAssertTrue(isoFinding?.recommendation.contains("1/125 s") == true)
+        XCTAssertTrue(isoFinding?.recommendation.contains("1/30 s") == true)
+    }
 }

@@ -301,6 +301,9 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                 let sugShutterStr = formatShutter(better.shutterSeconds)
                 let sugFStr = formatAperture(better.fNumber)
 
+                let shutterChanged = better.shutterSeconds > shutter * 1.15
+                let apertureChanged = better.fNumber < f - 0.15
+
                 var changes: [ExposureChangeRow] = []
                 if isBeginner {
                     changes = [
@@ -309,20 +312,20 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                             parameter: t("Выдержка", "Shutter"),
                             currentValue: curShutterStr,
                             suggestedValue: sugShutterStr,
-                            reason: better.shutterSeconds > shutter * 1.15
-                                ? t("чуть дольше — поймает больше света", "slightly slower — gathers more light")
+                            reason: shutterChanged
+                                ? t("длиннее — поймает больше света", "longer — gathers more light")
                                 : t("без изменений", "unchanged"),
-                            didChange: better.shutterSeconds > shutter * 1.15
+                            didChange: shutterChanged
                         ),
                         ExposureChangeRow(
                             id: "aperture",
                             parameter: t("Диафрагма", "Aperture"),
                             currentValue: curFStr,
                             suggestedValue: sugFStr,
-                            reason: better.fNumber < f - 0.15
+                            reason: apertureChanged
                                 ? t("шире — впускает больше света", "wider — lets in more light")
                                 : t("без изменений", "unchanged"),
-                            didChange: better.fNumber < f - 0.15
+                            didChange: apertureChanged
                         ),
                         ExposureChangeRow(
                             id: "iso",
@@ -335,6 +338,81 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                     ]
                 }
 
+                let explanation: String
+                let recommendation: String
+                let cameraRecipe: String?
+
+                if shutterChanged && !apertureChanged {
+                    explanation = isBeginner
+                        ? t(
+                            "Камера подняла ISO до \(iso) (выше вашего лимита \(ceiling)), хотя выдержка \(curShutterStr) была короче, чем нужно — с рук безопасно снимать до \(sugShutterStr).",
+                            "The camera raised ISO to \(iso) (above your \(ceiling) limit), even though \(curShutterStr) was faster than needed — handheld shooting is safe down to \(sugShutterStr)."
+                        )
+                        : t(
+                            "ISO \(iso) превышает рабочий порог \(ceiling) при запасе по выдержке (\(curShutterStr) → \(sugShutterStr)).",
+                            "ISO \(iso) exceeds \(ceiling) threshold with shutter headroom (\(curShutterStr) → \(sugShutterStr))."
+                        )
+                    recommendation = isBeginner
+                        ? t(
+                            "Удлините выдержку с \(curShutterStr) до \(sugShutterStr) — попадёт больше света, и ISO снизится до \(better.iso) при той же яркости.",
+                            "Use a longer shutter (\(curShutterStr) → \(sugShutterStr)) to let in more light and drop ISO to \(better.iso) at the same brightness."
+                        )
+                        : t(
+                            "Эквивалентная пара: \(sugShutterStr) · \(sugFStr) · ISO \(better.iso).",
+                            "Equivalent setting: \(sugShutterStr) · \(sugFStr) · ISO \(better.iso)."
+                        )
+                    cameraRecipe = isBeginner ? t(
+                        "В режиме A (Av) с Авто-ISO задайте минимальную выдержку \(sugShutterStr) (или снимите в S/Tv на \(sugShutterStr)) — камера не будет зря задирать ISO.",
+                        "In A (Av) mode with Auto-ISO, set minimum shutter speed to \(sugShutterStr) (or shoot S/Tv at \(sugShutterStr)) so the camera won't raise ISO unnecessarily."
+                    ) : nil
+                } else if !shutterChanged && apertureChanged {
+                    explanation = isBeginner
+                        ? t(
+                            "Камера подняла ISO до \(iso) (выше вашего лимита \(ceiling)), потому что диафрагма была сильно закрыта (\(curFStr)) и впускала мало света.",
+                            "The camera raised ISO to \(iso) (above your \(ceiling) limit) because the aperture was stopped down to \(curFStr), letting in less light."
+                        )
+                        : t(
+                            "ISO \(iso) превышает рабочий порог \(ceiling) при запасе по диафрагме (\(curFStr) → \(sugFStr)).",
+                            "ISO \(iso) exceeds \(ceiling) threshold with aperture headroom (\(curFStr) → \(sugFStr))."
+                        )
+                    recommendation = isBeginner
+                        ? t(
+                            "Откройте диафрагму с \(curFStr) до \(sugFStr) — объектив впустит больше света, и ISO снизится до \(better.iso).",
+                            "Open the aperture from \(curFStr) to \(sugFStr) so the lens gathers more light and ISO drops to \(better.iso)."
+                        )
+                        : t(
+                            "Эквивалентная пара: \(sugShutterStr) · \(sugFStr) · ISO \(better.iso).",
+                            "Equivalent setting: \(sugShutterStr) · \(sugFStr) · ISO \(better.iso)."
+                        )
+                    cameraRecipe = isBeginner ? t(
+                        "Переключитесь в режим A (Av) и откройте диафрагму до \(sugFStr) — при Авто-ISO шум снизится автоматически.",
+                        "Switch to A (Av) mode and open the aperture to \(sugFStr) — with Auto-ISO, noise will drop automatically."
+                    ) : nil
+                } else {
+                    explanation = isBeginner
+                        ? t(
+                            "Камера подняла ISO до \(iso) (выше вашего лимита \(ceiling)), хотя выдержку можно было удлинить (\(curShutterStr) → \(sugShutterStr)), а диафрагму — открыть (\(curFStr) → \(sugFStr)).",
+                            "The camera raised ISO to \(iso) (above your \(ceiling) limit), even though shutter could be slower (\(curShutterStr) → \(sugShutterStr)) and aperture wider (\(curFStr) → \(sugFStr))."
+                        )
+                        : t(
+                            "ISO \(iso) превышает рабочий порог \(ceiling) при запасе по выдержке (\(curShutterStr) → \(sugShutterStr)) и диафрагме (\(curFStr) → \(sugFStr)).",
+                            "ISO \(iso) exceeds \(ceiling) threshold with shutter (\(curShutterStr) → \(sugShutterStr)) and aperture (\(curFStr) → \(sugFStr)) headroom."
+                        )
+                    recommendation = isBeginner
+                        ? t(
+                            "Удлините выдержку до \(sugShutterStr) и откройте диафрагму до \(sugFStr) — ISO снизится до \(better.iso) без потери яркости.",
+                            "Lengthen shutter to \(sugShutterStr) and open aperture to \(sugFStr) to drop ISO to \(better.iso) without darkening the shot."
+                        )
+                        : t(
+                            "Эквивалентная пара: \(sugShutterStr) · \(sugFStr) · ISO \(better.iso).",
+                            "Equivalent setting: \(sugShutterStr) · \(sugFStr) · ISO \(better.iso)."
+                        )
+                    cameraRecipe = isBeginner ? t(
+                        "Откройте диафрагму до \(sugFStr) в режиме A (Av) и задайте в Авто-ISO минимальную выдержку \(sugShutterStr) — камера сама снизит ISO.",
+                        "Open the aperture to \(sugFStr) in A (Av) mode and set Auto-ISO minimum shutter to \(sugShutterStr) so the camera lowers ISO automatically."
+                    ) : nil
+                }
+
                 findings.append(
                     CoachFinding(
                         id: "iso.suboptimal",
@@ -343,30 +421,11 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                         title: isBeginner
                             ? t("Можно было снять с меньшим шумом", "Could have been cleaner (less noise)")
                             : t("Можно было снизить ISO и шум", "ISO could be lowered"),
-                        explanation: isBeginner
-                            ? t(
-                                "Камера подняла ISO до \(iso) (выше вашего комфортного уровня \(ceiling)), хотя выдержка была слишком быстрой или объектив мог впустить больше света.",
-                                "The camera raised ISO to \(iso) (above your \(ceiling) comfort limit), even though shutter speed was faster than needed or the aperture could open wider."
-                            )
-                            : t(
-                                "ISO \(iso) превышает рабочий порог \(ceiling) при наличии запаса по выдержке или диафрагме.",
-                                "ISO \(iso) exceeds \(ceiling) threshold despite spare shutter/aperture headroom."
-                            ),
-                        recommendation: isBeginner
-                            ? t(
-                                "Уменьшите скорость затвора или откройте диафрагму — тогда ISO снизится само без потери яркости.",
-                                "Use a slightly slower shutter or wider aperture so ISO drops automatically without darkening the photo."
-                            )
-                            : t(
-                                "Эквивалентная пара: \(sugShutterStr) · \(sugFStr) · ISO \(better.iso).",
-                                "Equivalent setting: \(sugShutterStr) · \(sugFStr) · ISO \(better.iso)."
-                            ),
+                        explanation: explanation,
+                        recommendation: recommendation,
                         suggestedExposure: better,
                         exposureChanges: changes,
-                        cameraRecipe: isBeginner ? t(
-                            "В меню Авто-ISO задайте минимальную выдержку около \(safeShutterStr) — тогда камера не будет зря задирать ISO на ярком свету.",
-                            "Set Auto-ISO minimum shutter speed around \(safeShutterStr) so the camera doesn't push ISO higher than needed."
-                        ) : nil,
+                        cameraRecipe: cameraRecipe,
                         miniLesson: isBeginner ? t(
                             "ISO — это усиление сигнала матрицы, как громкость на радио: чем оно выше, тем больше «шума» (мелкого зерна) в тенях. Сначала всегда выгодно дать больше настоящего света (выдержка/диафрагма).",
                             "ISO amplifies the sensor signal like volume on a radio: higher ISO adds grain/noise. It's always cleaner to gather more real light first via shutter speed or aperture."
