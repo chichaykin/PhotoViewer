@@ -46,6 +46,13 @@ struct PhotoCanvasView: View {
                             VisionOverlayView(result: vision, zoomScale: viewModel.zoomScale)
                                 .allowsHitTesting(false)
                         }
+
+                        if viewModel.isPreviewingAICrop,
+                           !viewModel.isPeekingOriginal,
+                           let aiCrop = viewModel.currentAICritique?.suggestedCrop {
+                            AISuggestedCropPreviewOverlay(crop: aiCrop, zoomScale: viewModel.zoomScale)
+                                .allowsHitTesting(false)
+                        }
                     }
                     .frame(width: fitSize.width, height: fitSize.height)
                     .scaleEffect(viewModel.zoomScale)
@@ -333,6 +340,75 @@ private struct VisionOverlayView: View {
             return Color(red: 1.0, green: 0.72, blue: 0.22)
         case .soft:
             return Color(red: 1.0, green: 0.30, blue: 0.26)
+        }
+    }
+}
+
+private struct AISuggestedCropPreviewOverlay: View {
+    let crop: AICoachSuggestedCrop
+    let zoomScale: CGFloat
+
+    private static let accent = Color(red: 0.62, green: 0.48, blue: 1.0)
+
+    var body: some View {
+        GeometryReader { geometry in
+            let w = geometry.size.width
+            let h = geometry.size.height
+            let invScale = 1.0 / max(1.0, zoomScale)
+            let rect = CGRect(
+                x: crop.rect.x * w,
+                y: crop.rect.y * h,
+                width: crop.rect.width * w,
+                height: crop.rect.height * h
+            )
+
+            ZStack(alignment: .topLeading) {
+                Path { path in
+                    path.addRect(CGRect(origin: .zero, size: geometry.size))
+                    path.addRect(rect)
+                }
+                .fill(Color.black.opacity(0.55), style: FillStyle(eoFill: true))
+
+                Canvas { context, _ in
+                    var gridPath = Path()
+                    let tx1 = rect.minX + rect.width / 3.0
+                    let tx2 = rect.minX + (rect.width * 2.0) / 3.0
+                    let ty1 = rect.minY + rect.height / 3.0
+                    let ty2 = rect.minY + (rect.height * 2.0) / 3.0
+                    gridPath.move(to: CGPoint(x: tx1, y: rect.minY))
+                    gridPath.addLine(to: CGPoint(x: tx1, y: rect.maxY))
+                    gridPath.move(to: CGPoint(x: tx2, y: rect.minY))
+                    gridPath.addLine(to: CGPoint(x: tx2, y: rect.maxY))
+                    gridPath.move(to: CGPoint(x: rect.minX, y: ty1))
+                    gridPath.addLine(to: CGPoint(x: rect.maxX, y: ty1))
+                    gridPath.move(to: CGPoint(x: rect.minX, y: ty2))
+                    gridPath.addLine(to: CGPoint(x: rect.maxX, y: ty2))
+
+                    context.stroke(gridPath, with: .color(.white.opacity(0.45)), lineWidth: 0.9 * invScale)
+
+                    let border = Path(rect)
+                    context.stroke(
+                        border,
+                        with: .color(Self.accent),
+                        style: StrokeStyle(lineWidth: 2.2 * invScale, dash: [8 * invScale, 5 * invScale])
+                    )
+                }
+
+                let badgeText: String = crop.aspectLabel.map { "AI Crop · \($0)" } ?? "AI Crop"
+                let badgeFontSize: CGFloat = max(9.0, 10.5 * invScale)
+                let badgePadH: CGFloat = 7.0 * invScale
+                let badgePadV: CGFloat = 2.5 * invScale
+                let badgeX: CGFloat = rect.minX + min(rect.width * 0.5, 58.0 * invScale)
+                let badgeY: CGFloat = max(14.0 * invScale, rect.minY + 14.0 * invScale)
+                Text(badgeText)
+                    .font(.system(size: badgeFontSize, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, badgePadH)
+                    .padding(.vertical, badgePadV)
+                    .background(Self.accent.opacity(0.92), in: Capsule())
+                    .position(x: badgeX, y: badgeY)
+            }
+            .frame(width: w, height: h)
         }
     }
 }

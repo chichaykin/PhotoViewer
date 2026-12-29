@@ -121,6 +121,20 @@ public actor ImagePrefetchCache {
         }
     }
 
+    public func invalidate(assetID: String) {
+        activePrefetchTasks[assetID]?.cancel()
+        activePrefetchTasks[assetID] = nil
+        inFlightFull[assetID]?.cancel()
+        inFlightFull[assetID] = nil
+        inFlightThumbnails[assetID]?.cancel()
+        inFlightThumbnails[assetID] = nil
+
+        fullCache[assetID] = nil
+        fullOrder.removeAll { $0 == assetID }
+        thumbnailCache[assetID] = nil
+        thumbnailOrder.removeAll { $0 == assetID }
+    }
+
     public func clear() {
         for task in activePrefetchTasks.values {
             task.cancel()

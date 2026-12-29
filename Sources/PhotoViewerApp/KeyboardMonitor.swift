@@ -4,10 +4,14 @@ import Foundation
 @MainActor
 final class KeyboardMonitor {
     nonisolated(unsafe) private var monitor: Any?
+    nonisolated(unsafe) private var flagsMonitor: Any?
 
     /// Installs a local keyDown monitor matching physical macOS key codes so shortcuts work
-    /// identically on both English and Russian keyboard layouts.
-    func start(handler: @escaping @MainActor (NSEvent) -> Bool) {
+    /// identically on both English and Russian keyboard layouts, plus an optional flagsChanged monitor.
+    func start(
+        handler: @escaping @MainActor (NSEvent) -> Bool,
+        onFlagsChanged: (@MainActor (NSEvent.ModifierFlags) -> Void)? = nil
+    ) {
         stop()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             // Let text inputs (if any appear in future stages) handle typing normally.
@@ -26,6 +30,17 @@ final class KeyboardMonitor {
             }
             return handled ? nil : event
         }
+
+        if let onFlagsChanged {
+            onFlagsChanged(NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask))
+            flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
+                let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                MainActor.assumeIsolated {
+                    onFlagsChanged(flags)
+                }
+                return event
+            }
+        }
     }
 
     func stop() {
@@ -33,11 +48,18 @@ final class KeyboardMonitor {
             NSEvent.removeMonitor(monitor)
             self.monitor = nil
         }
+        if let flagsMonitor {
+            NSEvent.removeMonitor(flagsMonitor)
+            self.flagsMonitor = nil
+        }
     }
 
     deinit {
         if let monitor {
             NSEvent.removeMonitor(monitor)
+        }
+        if let flagsMonitor {
+            NSEvent.removeMonitor(flagsMonitor)
         }
     }
 }
@@ -59,6 +81,7 @@ enum ViewerKeyCode {
     static let keyX: UInt16 = 7       // EN: X / RU: Ч
     static let keyU: UInt16 = 32      // EN: U / RU: Г
     static let keyE: UInt16 = 14      // EN: E / RU: У
+    static let keyA: UInt16 = 0       // EN: A / RU: Ф
     static let keyReturn: UInt16 = 36
     static let keyBackslash: UInt16 = 42 // EN: \ / RU: Ё (or \)
     static let key0: UInt16 = 29

@@ -268,6 +268,65 @@ struct AppStrings: Sendable {
     var straightenInlineHelp: String {
         t("Открыть редактирование и автоматически выровнять горизонт по Vision (\(keys.e))", "Open Edit Mode and auto-straighten horizon with Vision (\(keys.e))")
     }
+    func gridInlineTitle(isVisible: Bool) -> String {
+        isVisible ? t("Скрыть сетку (\(keys.g))", "Hide grid (\(keys.g))") : t("Сетка (\(keys.g))", "Grid (\(keys.g))")
+    }
+
+    // MARK: - AI Coach
+    var aiCoachCardTitle: String { t("AI-ТРЕНИНГ", "AI COACH") }
+    var aiCoachAskButton: String { t("Спросить AI-тренера (\(keys.a))", "Ask AI Coach (\(keys.a))") }
+    var aiCoachAskButtonHelp: String {
+        t("Запросить AI-разбор композиции, света и предложение кадрирования (\(keys.a))", "Request an AI critique of composition, light, and suggested crop (\(keys.a))")
+    }
+    var aiCoachRefreshHelp: String {
+        t("Повторно запросить AI-разбор этого кадра", "Re-run AI critique for this photo")
+    }
+    var aiCoachCancelButton: String { t("Отмена", "Cancel") }
+    var aiCoachCancelHelp: String { t("Остановить текущий AI-запрос", "Cancel the active AI request") }
+    var aiCoachSettingsHelp: String {
+        t("Настроить провайдер AI: Google Gemini API или локальный Ollama / OpenAI URL", "Configure AI provider: Google Gemini API or local Ollama / OpenAI URL")
+    }
+    var aiCoachAnalyzingText: String { t("AI анализирует композицию и свет…", "AI is analyzing composition & light…") }
+    var aiCoachStrengthsHeader: String { t("Что получилось хорошо", "What works well") }
+    var aiCoachImprovementsHeader: String { t("Композиция и свет — что улучшить", "Composition & light improvements") }
+    var aiCoachNextTimeHeader: String { t("На следующей съёмке", "Next time you shoot") }
+    var aiCoachSuggestedCropHeader: String { t("Предложенное кадрирование", "Suggested crop") }
+    func aiCoachPreviewCropTitle(isPreviewing: Bool) -> String {
+        isPreviewing ? t("Скрыть рамку", "Hide overlay") : t("Показать на фото", "Preview on photo")
+    }
+    var aiCoachPreviewCropHelp: String {
+        t("Показать или скрыть предложенную AI рамку кадрирования поверх снимка", "Show or hide the AI suggested crop frame over the photo")
+    }
+    var aiCoachApplyCropTitle: String { t("Применить кроп", "Apply crop") }
+    var aiCoachApplyCropHelp: String {
+        t("Открыть редактирование и применить предложенное AI кадрирование (неразрушающе)", "Open Edit Mode and apply the AI suggested crop non-destructively")
+    }
+    var aiCoachMissingGeminiKeyPrompt: String {
+        t("Укажите API-ключ Google Gemini или переключитесь на локальный Ollama.", "Enter a Google Gemini API key or switch to local Ollama.")
+    }
+    var aiCoachSettingsTitle: String { t("Настройки AI-тренера", "AI Coach Settings") }
+    var aiCoachProviderTitle: String { t("Провайдер", "Provider") }
+    var aiCoachAPIKeyTitle: String { t("API-ключ", "API Key") }
+    var aiCoachAPIKeyOptionalTitle: String { t("API-ключ (необязательно для Ollama)", "API Key (optional for Ollama)") }
+    var aiCoachUsingEnvKeyBadge: String { t("Используется GEMINI_API_KEY из окружения", "Using GEMINI_API_KEY from environment") }
+    var aiCoachKeyStorageNote: String {
+        t("Ключ хранится локально с правами 0600 только для вашего пользователя.", "Stored locally with 0600 owner-only permissions.")
+    }
+    var aiCoachBaseURLTitle: String { t("URL сервера (Ollama / OpenAI)", "Server URL (Ollama / OpenAI)") }
+    var aiCoachModelTitle: String { t("Модель", "Model") }
+    var aiCoachSaveAndRunButton: String { t("Сохранить и спросить AI", "Save & Ask AI") }
+    var aiCoachSaveButton: String { t("Сохранить", "Save") }
+    var aiCoachSaveAndRunHelp: String {
+        t("Сохранить настройки AI-тренера и сразу проанализировать текущий кадр", "Save AI Coach settings and analyze the current photo")
+    }
+    var aiCoachSaveHelp: String {
+        t("Сохранить настройки провайдера AI", "Save AI provider settings")
+    }
+    var aiCoachIdleHint: String {
+        t("Нажмите кнопку выше, чтобы получить разбор композиции, света и идею кадрирования. Фото отправляется только по запросу.", "Click above for a critique of composition, light, and a crop suggestion. Photos are only sent on demand.")
+    }
+    var badgeAICoach: String { t("AI-тренер", "AI Coach") }
+    var menuAskAICoach: String { t("Спросить AI-тренера (\(keys.a))", "Ask AI Coach (\(keys.a))") }
 
     // MARK: - Edit Mode
     func editButtonHelp(isEditing: Bool) -> String {
@@ -319,9 +378,27 @@ struct AppStrings: Sendable {
     }
     var editExportCopyButton: String { t("Сохранить копию рядом", "Save Copy Next to Original") }
     var editExportCopyHelp: String {
-        t("Сохранить JPEG-копию с правками и EXIF в ту же папку рядом с оригиналом (⌘⇧E)", "Save an edited JPEG copy with EXIF metadata in the same folder next to the original (⌘⇧E)")
+        t(
+            "Сохранить JPEG-копию с правками и EXIF в ту же папку рядом с оригиналом (⌘⇧E). Удерживайте Shift, чтобы заменить оригинал",
+            "Save an edited JPEG copy with EXIF metadata next to the original (⌘⇧E). Hold Shift to replace original"
+        )
+    }
+    var editReplaceOriginalButton: String { t("Заменить оригинал", "Replace Original") }
+    var editReplaceUnsupportedButton: String { t("Нельзя заменить RAW", "Cannot Replace RAW") }
+    var editReplaceOriginalHelp: String {
+        t(
+            "Перезаписать исходный файл правками с сохранением EXIF (нельзя отменить)",
+            "Overwrite the original file with edits while preserving EXIF (cannot be undone)"
+        )
+    }
+    var editReplaceUnsupportedHelp: String {
+        t(
+            "Файлы этого формата (например, RAW) нельзя перезаписать напрямую — отпустите Shift, чтобы сохранить JPEG-копию",
+            "This format (such as RAW) cannot be overwritten directly — release Shift to save a JPEG copy"
+        )
     }
     var editExportingLabel: String { t("Экспорт…", "Exporting…") }
+    var editReplacingLabel: String { t("Замена…", "Replacing…") }
     var editDoneButton: String { t("Готово (Return)", "Done (Return)") }
     var editDoneHelp: String {
         t("Сохранить неразрушающие правки и выйти из режима редактирования (Return)", "Save non-destructive edits and exit Edit Mode (Return)")
@@ -333,6 +410,11 @@ struct AppStrings: Sendable {
     var editToastAutoLeveled: String { t("Горизонт выровнен", "Horizon leveled") }
     var editToastExported: String { t("Сохранено:", "Saved:") }
     var editToastExportFailed: String { t("Ошибка экспорта", "Export failed") }
+    var editToastReplaced: String { t("Оригинал заменён:", "Replaced original:") }
+    var editToastReplaceFailed: String { t("Ошибка замены", "Replace failed") }
+    var editToastReplaceUnsupported: String {
+        t("Этот формат нельзя перезаписать напрямую", "This format cannot be overwritten directly")
+    }
     var editCancelHelp: String { t("Отменить несохранённые правки (Esc)", "Discard unsaved changes (Esc)") }
     var editCancelButton: String { t("Отмена", "Cancel") }
     var badgeEdit: String { t("Правки", "Edit") }

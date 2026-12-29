@@ -861,6 +861,234 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
             )
         }
 
+        // 8. Apple Vision — Smart Composition Checks
+        if let vision {
+            var hasEdgeClip = false
+            var hasCompositionFinding = false
+
+            // 8a. Edge-clipped face or top-edge-clipped human body
+            if let clippedFace = vision.subjects.first(where: { subject in
+                guard subject.kind == .face else { return false }
+                let box = subject.boundingBox
+                guard box.area >= 0.006 && box.area < 0.38 else { return false }
+                return box.x < 0.015
+                    || (box.x + box.width) > 0.985
+                    || box.y < 0.015
+                    || (box.y + box.height) > 0.985
+            }) {
+                hasEdgeClip = true
+                hasCompositionFinding = true
+                let box = clippedFace.boundingBox
+                var clippedSides: [String] = []
+                if box.y < 0.015 { clippedSides.append(t("сверху", "top")) }
+                if (box.y + box.height) > 0.985 { clippedSides.append(t("снизу", "bottom")) }
+                if box.x < 0.015 { clippedSides.append(t("слева", "left")) }
+                if (box.x + box.width) > 0.985 { clippedSides.append(t("справа", "right")) }
+                let sidesText = clippedSides.joined(separator: ", ")
+
+                findings.append(
+                    CoachFinding(
+                        id: "composition.edge_clip",
+                        category: .composition,
+                        severity: .warning,
+                        title: t(
+                            "Лицо обрезано краем кадра (\(sidesText))",
+                            "Face is clipped by the frame edge (\(sidesText))"
+                        ),
+                        explanation: isBeginner
+                            ? t(
+                                "Когда край кадра режет лицо или голову, снимок выглядит случайным и тесным.",
+                                "When the frame edge cuts into a face or head, the photo feels cramped and accidental."
+                            )
+                            : t(
+                                "Рамка лица касается границы кадра (\(sidesText)).",
+                                "Face bounding box touches the frame boundary (\(sidesText))."
+                            ),
+                        recommendation: t(
+                            "При съёмке сделайте полшага назад или чуть уменьшите зум, оставив небольшой запас воздуха по краям (включите сетку G).",
+                            "Step back slightly or zoom out to leave breathing room around the edges (toggle grid G)."
+                        ),
+                        cameraRecipe: isBeginner ? t(
+                            "Перед нажатием кнопки быстро обведите взглядом все 4 края экрана камеры — нет ли там «обрезанных» голов и рук.",
+                            "Before pressing the shutter, glance around all 4 edges of the screen to make sure heads and hands aren't cut off."
+                        ) : nil,
+                        miniLesson: isBeginner ? t(
+                            "Если нужно сделать крупный портрет, смело обрезайте верх макушки только намеренно (ближе к бровям), а не «по касательной» к краю — случайное касание края всегда напрягает глаз.",
+                            "Tight portraits work when cropping intentionally (e.g., mid-forehead). Barely touching or grazing the edge creates visual tension."
+                        ) : nil
+                    )
+                )
+            } else if vision.humanBodyRects.contains(where: { rect in
+                rect.area >= 0.04 && rect.area < 0.65 && rect.height < 0.85 && rect.y < 0.012
+            }) {
+                hasEdgeClip = true
+                hasCompositionFinding = true
+                findings.append(
+                    CoachFinding(
+                        id: "composition.edge_clip",
+                        category: .composition,
+                        severity: .warning,
+                        title: t(
+                            "Голова человека упирается в верхний край кадра",
+                            "Person's head touches the top frame edge"
+                        ),
+                        explanation: isBeginner
+                            ? t(
+                                "Фигура человека слишком близко к верхней границе — сверху не осталось воздуха.",
+                                "The subject sits right against the top border with no breathing room above."
+                            )
+                            : t(
+                                "Область тела касается верхней границы кадра (`y < 1.2%`).",
+                                "Detected human body touches the top frame edge (`y < 1.2%`)."
+                            ),
+                        recommendation: t(
+                            "Оставьте над головой немного свободного пространства и сверьте линию глаз по сетке третей (G).",
+                            "Leave a small margin above the head and align the eyes near the upper thirds line (G)."
+                        ),
+                        cameraRecipe: isBeginner ? t(
+                            "Чуть поднимите камеру вверх или отойдите на полшага назад.",
+                            "Tilt the camera slightly upward or take half a step back."
+                        ) : nil
+                    )
+                )
+            }
+
+            // 8b. Lead room (gaze room) using face yaw
+            if let face = vision.primaryFace,
+               face.boundingBox.area >= 0.012,
+               let yaw = face.yawDegrees,
+               abs(yaw) >= 18.0 {
+                let box = face.boundingBox
+                let lookingRight = yaw >= 18.0
+                let frontSpace = lookingRight ? (1.0 - (box.x + box.width)) : box.x
+                let backSpace = lookingRight ? box.x : (1.0 - (box.x + box.width))
+
+                if frontSpace < 0.14 && backSpace > frontSpace * 1.8 {
+                    hasCompositionFinding = true
+                    let severity: FindingSeverity = frontSpace < 0.07 ? .warning : .tip
+                    let direction = lookingRight ? t("вправо", "right") : t("влево", "left")
+                    let frontPct = Int((frontSpace * 100).rounded())
+                    let backPct = Int((backSpace * 100).rounded())
+
+                    findings.append(
+                        CoachFinding(
+                            id: "composition.lead_room",
+                            category: .composition,
+                            severity: severity,
+                            title: t(
+                                "Мало пространства по направлению взгляда",
+                                "Tight lead room in front of gaze"
+                            ),
+                            explanation: isBeginner
+                                ? t(
+                                    "Человек смотрит \(direction), но в ту сторону осталось мало места (\(frontPct)%), а за спиной — \(backPct)%.",
+                                    "The subject is looking \(direction), leaving tight space ahead (\(frontPct)%) and lots behind (\(backPct)%)."
+                                )
+                                : t(
+                                    "Поворот головы \(Int(abs(yaw).rounded()))° \(direction): запас впереди \(frontPct)%, сзади \(backPct)%.",
+                                    "Head yaw \(Int(abs(yaw).rounded()))° \(direction): front margin \(frontPct)%, back margin \(backPct)%."
+                                ),
+                            recommendation: t(
+                                "Включите сетку (G) и сместите человека так, чтобы перед взглядом оставалось больше свободного места.",
+                                "Toggle the grid (G) and shift the subject to leave more open space ahead of their gaze."
+                            ),
+                            miniLesson: isBeginner ? t(
+                                "Правило «пространства для взгляда» (lead room): зрителю комфортнее, когда перед лицом или движущимся объектом больше воздуха, чем за ним.",
+                                "Lead room (gaze room): viewers naturally follow where a person looks, so extra space ahead of the face feels balanced and open."
+                            ) : nil
+                        )
+                    )
+                }
+            }
+
+            // 8c. Headroom check (tight or excessive empty space above head)
+            if !hasEdgeClip,
+               let face = vision.primaryFace,
+               face.boundingBox.area >= 0.015 && face.boundingBox.area <= 0.30 {
+                let box = face.boundingBox
+                if box.y < 0.05 && (box.y + box.height) < 0.72 {
+                    hasCompositionFinding = true
+                    findings.append(
+                        CoachFinding(
+                            id: "composition.headroom",
+                            category: .composition,
+                            severity: .tip,
+                            title: t("Мало «воздуха» над головой", "Tight headroom above the head"),
+                            explanation: isBeginner
+                                ? t(
+                                    "Лицо находится очень близко к верхнему краю (отступ \(Int((box.y * 100).rounded()))%) — сверху тесно.",
+                                    "The face sits very close to the top border (\(Int((box.y * 100).rounded()))% margin), making the frame feel tight."
+                                )
+                                : t(
+                                    "Верхний отступ над лицом \(Int((box.y * 100).rounded()))% при высоте кадра с запасом снизу.",
+                                    "Top margin above face is \(Int((box.y * 100).rounded()))% with extra space below."
+                                ),
+                            recommendation: t(
+                                "Включите сетку третей (G) и оставьте чуть больше воздуха над головой при съёмке.",
+                                "Toggle the rule-of-thirds grid (G) and leave slightly more breathing room above the head."
+                            )
+                        )
+                    )
+                } else if vision.subjects.count == 1 && box.y > 0.44 && box.height >= 0.12 {
+                    hasCompositionFinding = true
+                    findings.append(
+                        CoachFinding(
+                            id: "composition.headroom",
+                            category: .composition,
+                            severity: .tip,
+                            title: t("Много пустого места над головой", "Too much empty headroom"),
+                            explanation: isBeginner
+                                ? t(
+                                    "Сверху пустует \(Int((box.y * 100).rounded()))% кадра — лицо «провалилось» вниз.",
+                                    "The top \(Int((box.y * 100).rounded()))% of the frame is empty above the face, pushing the subject low."
+                                )
+                                : t(
+                                    "Верхний отступ \(Int((box.y * 100).rounded()))% — избыточный headroom.",
+                                    "Top margin is \(Int((box.y * 100).rounded()))% — excessive headroom."
+                                ),
+                            recommendation: t(
+                                "Обычно портрет выглядит сильнее, когда глаза ближе к верхней линии сетки третей (G). Попробуйте подрезать верх в редакторе (E).",
+                                "Portraits usually feel stronger with eyes near the upper thirds line (G). Try cropping the top slightly in Edit Mode (E)."
+                            )
+                        )
+                    )
+                }
+            }
+
+            // 8d. Dead-center bullseye framing tip
+            if !hasCompositionFinding,
+               vision.subjects.count == 1,
+               let primary = vision.primarySubject,
+               (0.02...0.22).contains(primary.boundingBox.area),
+               abs(primary.boundingBox.centerX - 0.5) < 0.055,
+               abs(primary.boundingBox.centerY - 0.5) < 0.055 {
+                findings.append(
+                    CoachFinding(
+                        id: "composition.dead_center",
+                        category: .composition,
+                        severity: .tip,
+                        title: t(
+                            "Объект строго по центру — сравните с правилом третей",
+                            "Subject is dead-center — try comparing with rule of thirds"
+                        ),
+                        explanation: isBeginner
+                            ? t(
+                                "Центральная композиция отлично работает для симметрии, но часто кадр становится живее, если немного сместить объект к сетке третей.",
+                                "Centered framing is great for symmetry, though shifting the subject slightly toward a thirds line often adds energy."
+                            )
+                            : t(
+                                "Центр объекта в пределах 5.5% от геометрического центра кадра.",
+                                "Subject center lies within 5.5% of the geometric center."
+                            ),
+                        recommendation: t(
+                            "Включите сетку (G) и прикиньте, станет ли кадр интереснее со смещением на пересечение линий третей.",
+                            "Toggle the grid (G) and consider whether placing the subject on a thirds intersection strengthens the frame."
+                        )
+                    )
+                )
+            }
+        }
+
         let sortedFindings = findings.sorted { lhs, rhs in
             if lhs.severity != rhs.severity {
                 return lhs.severity > rhs.severity

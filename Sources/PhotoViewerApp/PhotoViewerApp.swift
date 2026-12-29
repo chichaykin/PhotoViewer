@@ -73,6 +73,12 @@ struct PhotoViewerApp: App {
                 }
                 .keyboardShortcut("v", modifiers: [.command, .shift])
 
+                Button(s.menuAskAICoach) {
+                    viewModel.requestAICoachCritique()
+                }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+                .disabled(!viewModel.hasAssets)
+
                 Button(s.menuSessionSummary) {
                     viewModel.isSessionSummaryPresented = true
                 }
@@ -291,13 +297,21 @@ private struct ViewerRootView: View {
             }
         }
         .onAppear {
-            keyboardMonitor.start { event in
-                viewModel.handleKeyEvent(event)
-            }
+            keyboardMonitor.start(
+                handler: { event in
+                    viewModel.handleKeyEvent(event)
+                },
+                onFlagsChanged: { flags in
+                    viewModel.updateModifierFlags(flags)
+                }
+            )
             handleInitialArgumentsAndPendingURLs()
         }
         .onDisappear {
             keyboardMonitor.stop()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            viewModel.updateModifierFlags([])
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoViewerOpenURLs)) { notification in
             if let urls = notification.object as? [URL], let first = urls.first {

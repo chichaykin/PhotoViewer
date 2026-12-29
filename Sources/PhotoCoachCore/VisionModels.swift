@@ -70,6 +70,10 @@ public struct SubjectSharpnessRegion: Identifiable, Sendable, Codable, Hashable 
     public let sharpnessScore: Double
     public let sharpnessLevel: SharpnessLevel
     public let faceCaptureQuality: Double?
+    /// Horizontal face rotation in degrees (`> 0` turned toward viewer's right / increasing `x`, `< 0` left).
+    public let yawDegrees: Double?
+    /// Vertical face tilt in degrees (`> 0` looking up, `< 0` looking down).
+    public let pitchDegrees: Double?
 
     public init(
         id: String,
@@ -78,7 +82,9 @@ public struct SubjectSharpnessRegion: Identifiable, Sendable, Codable, Hashable 
         laplacianVariance: Double,
         sharpnessScore: Double,
         sharpnessLevel: SharpnessLevel,
-        faceCaptureQuality: Double? = nil
+        faceCaptureQuality: Double? = nil,
+        yawDegrees: Double? = nil,
+        pitchDegrees: Double? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -87,6 +93,8 @@ public struct SubjectSharpnessRegion: Identifiable, Sendable, Codable, Hashable 
         self.sharpnessScore = sharpnessScore
         self.sharpnessLevel = sharpnessLevel
         self.faceCaptureQuality = faceCaptureQuality
+        self.yawDegrees = yawDegrees
+        self.pitchDegrees = pitchDegrees
     }
 }
 
@@ -96,17 +104,20 @@ public struct VisionAnalysisResult: Sendable, Codable, Hashable {
     /// Signed tilt angle in degrees (`> 0` clockwise / right, `< 0` counter-clockwise / left).
     public let horizonAngleDegrees: Double?
     public let horizonConfidence: Double
+    public let humanBodyRects: [NormalizedRect]
 
     public init(
         subjects: [SubjectSharpnessRegion],
         backgroundSharpnessScore: Double? = nil,
         horizonAngleDegrees: Double? = nil,
-        horizonConfidence: Double = 0
+        horizonConfidence: Double = 0,
+        humanBodyRects: [NormalizedRect] = []
     ) {
         self.subjects = subjects
         self.backgroundSharpnessScore = backgroundSharpnessScore
         self.horizonAngleDegrees = horizonAngleDegrees
         self.horizonConfidence = horizonConfidence
+        self.humanBodyRects = humanBodyRects
     }
 
     public var primarySubject: SubjectSharpnessRegion? {

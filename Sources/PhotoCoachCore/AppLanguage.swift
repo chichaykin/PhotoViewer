@@ -154,6 +154,8 @@ public extension FindingCategory {
             return "Subject Sharpness"
         case .horizonTilt:
             return "Horizon Tilt"
+        case .composition:
+            return "Composition"
         }
     }
 }

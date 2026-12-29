@@ -12,8 +12,9 @@ public enum VisionAnalyzer {
     ) -> VisionAnalysisResult {
         let grayBuffer = makeGrayscaleBuffer(from: cgImage, maxAnalysisDimension: maxAnalysisDimension)
 
-        var detectedFaces: [(rect: PhotoCoachCore.NormalizedRect, quality: Double?)] = []
+        var detectedFaces: [(rect: PhotoCoachCore.NormalizedRect, quality: Double?, yawDegrees: Double?, pitchDegrees: Double?)] = []
         var detectedSalient: [PhotoCoachCore.NormalizedRect] = []
+        var detectedHumanBodies: [PhotoCoachCore.NormalizedRect] = []
         var horizonAngleDegrees: Double?
         var horizonConfidence: Double = 0
 
@@ -28,7 +29,9 @@ public enum VisionAnalyzer {
                 let rect = convertVisionBoundingBox(obs.boundingBox)
                 guard rect.area >= 0.0025 else { continue }
                 let quality = obs.faceCaptureQuality.map { Double($0) }
-                detectedFaces.append((rect: rect, quality: quality))
+                let yawDeg = obs.yaw.map { $0.doubleValue * 180.0 / .pi }
+                let pitchDeg = obs.pitch.map { $0.doubleValue * 180.0 / .pi }
+                detectedFaces.append((rect: rect, quality: quality, yawDegrees: yawDeg, pitchDegrees: pitchDeg))
             }
         } catch {
             do {
@@ -38,11 +41,29 @@ public enum VisionAnalyzer {
                 for obs in observations {
                     let rect = convertVisionBoundingBox(obs.boundingBox)
                     guard rect.area >= 0.0025 else { continue }
-                    detectedFaces.append((rect: rect, quality: nil))
+                    let yawDeg = obs.yaw.map { $0.doubleValue * 180.0 / .pi }
+                    let pitchDeg = obs.pitch.map { $0.doubleValue * 180.0 / .pi }
+                    detectedFaces.append((rect: rect, quality: nil, yawDegrees: yawDeg, pitchDegrees: pitchDeg))
                 }
             } catch {
                 // Keep empty if Vision face detection is unavailable.
             }
+        }
+
+        // 1b. Human bodies (for headroom / top-edge clip composition checks)
+        do {
+            let humanRequest = VNDetectHumanRectanglesRequest()
+            humanRequest.upperBodyOnly = false
+            try handler.perform([humanRequest])
+            if let observations = humanRequest.results {
+                for obs in observations {
+                    let rect = convertVisionBoundingBox(obs.boundingBox)
+                    guard rect.area >= 0.015 else { continue }
+                    detectedHumanBodies.append(rect)
+                }
+            }
+        } catch {
+            // Optional check; ignore failures.
         }
 
         // 2. Salient objects (only when no faces detected)
@@ -91,7 +112,9 @@ public enum VisionAnalyzer {
                         laplacianVariance: sharpness.variance,
                         sharpnessScore: sharpness.score,
                         sharpnessLevel: SharpnessLevel.from(score: sharpness.score),
-                        faceCaptureQuality: item.quality
+                        faceCaptureQuality: item.quality,
+                        yawDegrees: item.yawDegrees,
+                        pitchDegrees: item.pitchDegrees
                     )
                 )
             }
@@ -130,7 +153,8 @@ public enum VisionAnalyzer {
             subjects: subjects,
             backgroundSharpnessScore: backgroundScore,
             horizonAngleDegrees: horizonAngleDegrees,
-            horizonConfidence: horizonConfidence
+            horizonConfidence: horizonConfidence,
+            humanBodyRects: detectedHumanBodies
         )
     }
 

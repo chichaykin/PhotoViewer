@@ -392,6 +392,7 @@ struct WelcomeEmptyView: View {
                         ShortcutBadge(keys: "\(k.p) / \(k.x)", label: s.badgeCull)
                         ShortcutBadge(keys: k.f, label: s.badgeFace)
                         ShortcutBadge(keys: k.v, label: s.badgeVision)
+                        ShortcutBadge(keys: k.a, label: s.badgeAICoach)
                         ShortcutBadge(keys: k.e, label: s.badgeEdit)
                         ShortcutBadge(keys: k.t, label: s.badgeFilmstrip)
                         ShortcutBadge(keys: "Tab", label: s.badgeClean)

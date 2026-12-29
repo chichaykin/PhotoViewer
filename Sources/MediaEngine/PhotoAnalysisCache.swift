@@ -108,6 +108,22 @@ public actor PhotoAnalysisCache {
         return result
     }
 
+    public func invalidate(assetID: String) {
+        inFlightMetadata[assetID]?.cancel()
+        inFlightMetadata[assetID] = nil
+        inFlightHistograms[assetID]?.cancel()
+        inFlightHistograms[assetID] = nil
+        inFlightVision[assetID]?.cancel()
+        inFlightVision[assetID] = nil
+
+        metadataCache[assetID] = nil
+        metadataOrder.removeAll { $0 == assetID }
+        histogramCache[assetID] = nil
+        histogramOrder.removeAll { $0 == assetID }
+        visionCache[assetID] = nil
+        visionOrder.removeAll { $0 == assetID }
+    }
+
     public func clear() {
         for task in inFlightMetadata.values {
             task.cancel()

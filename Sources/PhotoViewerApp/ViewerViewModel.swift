@@ -28,6 +28,13 @@ final class ViewerViewModel {
     var cameraProfile: CameraProfile
     var appLanguage: AppLanguage
     var coachSkillLevel: CoachSkillLevel
+    var aiCoachSettings: AICoachSettings
+    var aiCredentials: AICoachCredentials = AICoachCredentials()
+    var aiCritiquesByAssetID: [String: AICoachCritique] = [:]
+    var isLoadingAICoach: Bool = false
+    var aiCoachErrorMessage: String?
+    var isPreviewingAICrop: Bool = false
+    var isShowingAISettingsPopover: Bool = false
     var selectedGenre: SceneGenre = .auto
     var isLoadingImage: Bool = false
     var isScanningFolder: Bool = false
@@ -42,6 +49,9 @@ final class ViewerViewModel {
     var isPeekingOriginal: Bool = false
     var isDraggingStraighten: Bool = false
     var isExportingEdit: Bool = false
+    var isReplacingOriginal: Bool = false
+    var isShiftKeyPressed: Bool = false
+    var assetRevisions: [String: Int] = [:]
     var draftEdit: PhotoEditParams = .identity
     var savedEdits: [String: PhotoEditParams] = [:]
     var currentRenderedEditedImage: CGImage?
@@ -67,11 +77,13 @@ final class ViewerViewModel {
     let analysisCache = PhotoAnalysisCache()
     let cullingStore = CullingStore()
     let editStore = EditStore()
+    let aiCredentialsStore = AICoachCredentialsStore()
     let keyboardLayout = KeyboardLayoutResolver()
     private let coachEngine = ExposureCoachEngine()
     private static let cameraProfileDefaultsKey = "PhotoViewer.cameraProfile"
     private static let appLanguageDefaultsKey = "PhotoViewer.appLanguage"
     private static let coachSkillLevelDefaultsKey = "PhotoViewer.coachSkillLevel"
+    private static let aiCoachSettingsDefaultsKey = "PhotoViewer.aiCoachSettings"
     private var loadTask: Task<Void, Never>?
     private var openFolderTask: Task<Void, Never>?
     private var metadataTask: Task<Void, Never>?
@@ -79,6 +91,7 @@ final class ViewerViewModel {
     private var visionTask: Task<Void, Never>?
     private var folderScanTask: Task<Void, Never>?
     private var renderEditTask: Task<Void, Never>?
+    private var aiCoachTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
     private var folderMetadataByID: [String: PhotoMetadata] = [:]
     private var folderReportsByID: [String: PhotoCoachReport] = [:]
@@ -101,6 +114,17 @@ final class ViewerViewModel {
             self.coachSkillLevel = savedSkill
         } else {
             self.coachSkillLevel = .beginner
+        }
+        if let data = UserDefaults.standard.data(forKey: Self.aiCoachSettingsDefaultsKey),
+           let decoded = try? JSONDecoder().decode(AICoachSettings.self, from: data) {
+            self.aiCoachSettings = decoded
+        } else {
+            self.aiCoachSettings = AICoachSettings()
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            let loaded = await self.aiCredentialsStore.loadCredentials()
+            self.aiCredentials = loaded
         }
     }
 
@@ -429,6 +453,8 @@ final class ViewerViewModel {
         folderScanTask = nil
         renderEditTask?.cancel()
         renderEditTask = nil
+        aiCoachTask?.cancel()
+        aiCoachTask = nil
 
         isScanningFolder = true
         statusMessage = nil
@@ -467,6 +493,11 @@ final class ViewerViewModel {
                 self.folderSeverities.removeAll()
                 self.cullingFlags.removeAll()
                 self.savedEdits.removeAll()
+                self.assetRevisions.removeAll()
+                self.aiCritiquesByAssetID.removeAll()
+                self.isLoadingAICoach = false
+                self.aiCoachErrorMessage = nil
+                self.isPreviewingAICrop = false
                 self.currentRenderedEditedImage = nil
                 self.isEditing = false
                 self.isPeekingOriginal = false
@@ -541,6 +572,7 @@ final class ViewerViewModel {
         histogramTask?.cancel()
         visionTask?.cancel()
         renderEditTask?.cancel()
+        aiCoachTask?.cancel()
         currentMetadata = nil
         currentHistogramResult = nil
         currentVisionResult = nil
@@ -550,6 +582,9 @@ final class ViewerViewModel {
         isDraggingStraighten = false
         isLoadingHistogram = false
         isLoadingVision = false
+        isLoadingAICoach = false
+        aiCoachErrorMessage = nil
+        isPreviewingAICrop = false
 
         let asset = assets[clamped]
         let expectedID = asset.id
@@ -827,6 +862,7 @@ final class ViewerViewModel {
             for id in trashedSet {
                 cullingFlags.removeValue(forKey: id)
                 savedEdits.removeValue(forKey: id)
+                aiCritiquesByAssetID.removeValue(forKey: id)
                 folderMetadataByID.removeValue(forKey: id)
                 folderReportsByID.removeValue(forKey: id)
                 folderSeverities.removeValue(forKey: id)
@@ -1321,6 +1357,117 @@ final class ViewerViewModel {
         showToast(icon: "arrow.uturn.backward", text: strings.editToastReset)
     }
 
+    func updateModifierFlags(_ flags: NSEvent.ModifierFlags) {
+        let relevant = flags.intersection([.shift, .command, .control, .option])
+        isShiftKeyPressed = (relevant == .shift)
+    }
+
+    var canOverwriteCurrentOriginal: Bool {
+        guard let asset = currentAsset else { return false }
+        return ImageEditRenderer.canOverwriteOriginal(asset: asset)
+    }
+
+    func assetRevision(for assetID: String) -> Int {
+        assetRevisions[assetID] ?? 0
+    }
+
+    func overwriteCurrentOriginal() {
+        guard let asset = currentAsset, !isExportingEdit else { return }
+        let paramsToExport = isEditing ? draftEdit : (currentSavedEdit ?? .identity)
+        if paramsToExport.isIdentity {
+            return
+        }
+        guard ImageEditRenderer.canOverwriteOriginal(asset: asset) else {
+            showToast(
+                icon: "exclamationmark.triangle.fill",
+                text: strings.editToastReplaceUnsupported,
+                isWarning: true,
+                durationSeconds: 4.0
+            )
+            return
+        }
+
+        let exportFolderURL = folderURL
+        isExportingEdit = true
+        isReplacingOriginal = true
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let (outputURL, updatedFileSize, updatedModDate) = try await Task.detached(priority: .userInitiated) {
+                    let url = try ImageEditRenderer.overwriteOriginal(
+                        asset: asset,
+                        params: paramsToExport
+                    )
+                    let displayValues = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+                    var totalSize = Int64(displayValues?.fileSize ?? 0)
+                    var latestDate = displayValues?.contentModificationDate
+                    if let rawURL = asset.rawURL, rawURL.standardizedFileURL != url.standardizedFileURL {
+                        let rawValues = try? rawURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+                        totalSize += Int64(rawValues?.fileSize ?? 0)
+                        if let rawDate = rawValues?.contentModificationDate {
+                            latestDate = max(latestDate ?? rawDate, rawDate)
+                        }
+                    }
+                    return (url, totalSize, latestDate)
+                }.value
+
+                await self.cache.invalidate(assetID: asset.id)
+                await self.analysisCache.invalidate(assetID: asset.id)
+
+                self.savedEdits.removeValue(forKey: asset.id)
+                self.persistEdit(nil, for: asset.id)
+
+                if self.folderURL == exportFolderURL {
+                    self.folderMetadataByID.removeValue(forKey: asset.id)
+                    self.folderReportsByID.removeValue(forKey: asset.id)
+                    self.folderSeverities.removeValue(forKey: asset.id)
+                    self.assetRevisions[asset.id, default: 0] += 1
+
+                    if let idx = self.assets.firstIndex(where: { $0.id == asset.id }) {
+                        self.assets[idx] = PhotoAsset(
+                            id: asset.id,
+                            displayName: asset.displayName,
+                            rawURL: asset.rawURL,
+                            jpegURL: asset.jpegURL,
+                            primaryKind: asset.primaryKind,
+                            fileSizeBytes: updatedFileSize,
+                            modificationDate: updatedModDate
+                        )
+
+                        if self.currentAsset?.id == asset.id {
+                            self.isEditing = false
+                            self.isPeekingOriginal = false
+                            self.isDraggingStraighten = false
+                            self.draftEdit = .identity
+                            self.currentRenderedEditedImage = nil
+                            self.select(index: idx, forceReload: true)
+                        }
+                    }
+
+                    self.refreshSessionSummary()
+                }
+
+                self.isExportingEdit = false
+                self.isReplacingOriginal = false
+                self.showToast(
+                    icon: "checkmark.circle.fill",
+                    text: "\(self.strings.editToastReplaced) \(outputURL.lastPathComponent)",
+                    revealURL: outputURL,
+                    durationSeconds: 5.0
+                )
+            } catch {
+                self.isExportingEdit = false
+                self.isReplacingOriginal = false
+                self.showToast(
+                    icon: "exclamationmark.triangle.fill",
+                    text: "\(self.strings.editToastReplaceFailed): \(error.localizedDescription)",
+                    isWarning: true,
+                    durationSeconds: 4.5
+                )
+            }
+        }
+    }
+
     func exportCurrentEditedCopy() {
         guard let asset = currentAsset, let folderURL, !isExportingEdit else { return }
         let paramsToExport = isEditing ? draftEdit : (currentSavedEdit ?? .identity)
@@ -1389,7 +1536,136 @@ final class ViewerViewModel {
         }
     }
 
+    // MARK: - AI Photo Coach
+
+    var currentAICritique: AICoachCritique? {
+        guard let id = currentAsset?.id else { return nil }
+        return aiCritiquesByAssetID[id]
+    }
+
+    var hasConfiguredAICoach: Bool {
+        switch aiCoachSettings.provider {
+        case .gemini:
+            return AICoachCredentialsStore.effectiveGeminiAPIKey(credentials: aiCredentials) != nil
+        case .openAICompatible:
+            let base = aiCoachSettings.openAIBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !base.isEmpty && !aiCoachSettings.activeModelName.isEmpty
+        }
+    }
+
+    func updateAICoachSettings(_ settings: AICoachSettings, credentials: AICoachCredentials) {
+        aiCoachSettings = settings
+        if let data = try? JSONEncoder().encode(settings) {
+            UserDefaults.standard.set(data, forKey: Self.aiCoachSettingsDefaultsKey)
+        }
+        aiCredentials = credentials
+        aiCoachErrorMessage = nil
+        Task {
+            try? await aiCredentialsStore.saveCredentials(credentials)
+        }
+    }
+
+    func requestAICoachCritique(forceRefresh: Bool = false) {
+        guard let asset = currentAsset, let image = displayedImage else { return }
+
+        if isCleanMode {
+            isCleanMode = false
+        }
+        if !isInspectorVisible {
+            isInspectorVisible = true
+        }
+        if isEditing {
+            exitEditMode(commit: true)
+        }
+
+        if !forceRefresh, aiCritiquesByAssetID[asset.id] != nil {
+            return
+        }
+
+        if aiCoachSettings.provider == .gemini,
+           AICoachCredentialsStore.effectiveGeminiAPIKey(credentials: aiCredentials) == nil {
+            aiCoachErrorMessage = strings.aiCoachMissingGeminiKeyPrompt
+            isShowingAISettingsPopover = true
+            return
+        }
+
+        aiCoachTask?.cancel()
+        aiCoachErrorMessage = nil
+        isLoadingAICoach = true
+        isPreviewingAICrop = false
+
+        let assetID = asset.id
+        let expectedIndex = selectedIndex
+        let metadataSnapshot = currentMetadata
+        let reportSnapshot = currentCoachReport
+        let visionSnapshot = currentVisionResult
+        let settingsSnapshot = aiCoachSettings
+        let credentialsSnapshot = aiCredentials
+        let skillSnapshot = coachSkillLevel
+        let languageSnapshot = resolvedLanguage
+
+        aiCoachTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let critique = try await AICoachService.analyze(
+                    cgImage: image,
+                    metadata: metadataSnapshot,
+                    offlineReport: reportSnapshot,
+                    vision: visionSnapshot,
+                    settings: settingsSnapshot,
+                    credentials: credentialsSnapshot,
+                    skillLevel: skillSnapshot,
+                    language: languageSnapshot
+                )
+                guard !Task.isCancelled, self.selectedIndex == expectedIndex, self.currentAsset?.id == assetID else {
+                    return
+                }
+                self.aiCritiquesByAssetID[assetID] = critique
+                self.isLoadingAICoach = false
+                self.aiCoachErrorMessage = nil
+                if critique.suggestedCrop != nil {
+                    self.isPreviewingAICrop = true
+                }
+            } catch is CancellationError {
+                guard self.selectedIndex == expectedIndex else { return }
+                self.isLoadingAICoach = false
+            } catch {
+                guard !Task.isCancelled, self.selectedIndex == expectedIndex, self.currentAsset?.id == assetID else {
+                    return
+                }
+                self.isLoadingAICoach = false
+                self.aiCoachErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func cancelAICoachRequest() {
+        aiCoachTask?.cancel()
+        aiCoachTask = nil
+        isLoadingAICoach = false
+    }
+
+    func applyAISuggestedCrop() {
+        guard let aiCrop = currentAICritique?.suggestedCrop else { return }
+        let existing = currentSavedEdit ?? .identity
+        let baseCrop = existing.cropRect
+        let composed = PhotoCoachCore.NormalizedRect(
+            x: baseCrop.x + aiCrop.rect.x * baseCrop.width,
+            y: baseCrop.y + aiCrop.rect.y * baseCrop.height,
+            width: aiCrop.rect.width * baseCrop.width,
+            height: aiCrop.rect.height * baseCrop.height
+        )
+        isPreviewingAICrop = false
+        enterEditMode()
+        draftEdit.aspectPreset = .free
+        draftEdit.cropRect = composed
+    }
+
     func handleKeyEvent(_ event: NSEvent) -> Bool {
+        if isShowingAISettingsPopover {
+            return false
+        }
+
         if isEditing {
             switch event.keyCode {
             case ViewerKeyCode.keyE, ViewerKeyCode.keyReturn:
@@ -1454,6 +1730,9 @@ final class ViewerViewModel {
             return true
         case ViewerKeyCode.keyE:
             enterEditMode()
+            return true
+        case ViewerKeyCode.keyA:
+            requestAICoachCritique()
             return true
         case ViewerKeyCode.keyBackslash:
             if currentHasEdits {

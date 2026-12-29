@@ -10,6 +10,7 @@ public enum ImageEditExportError: LocalizedError, Sendable {
     case failedToRender
     case failedToCreateDestination
     case failedToFinalize
+    case unsupportedOverwriteFormat
 
     public var errorDescription: String? {
         switch self {
@@ -21,6 +22,8 @@ public enum ImageEditExportError: LocalizedError, Sendable {
             return "Не удалось создать файл для экспорта."
         case .failedToFinalize:
             return "Не удалось сохранить экспортированный JPEG."
+        case .unsupportedOverwriteFormat:
+            return "Нельзя перезаписать файл этого формата (например, RAW). Сохраните копию."
         }
     }
 }
@@ -114,6 +117,27 @@ public enum ImageEditRenderer {
         return sharedContext.createCGImage(image, from: finalRect, format: .RGBA8, colorSpace: colorSpace)
     }
 
+    /// Returns a writable `UTType` for direct in-place overwrite, or `nil` for read-only/RAW formats.
+    public static func writableOutputType(for url: URL) -> UTType? {
+        switch url.pathExtension.lowercased() {
+        case "jpg", "jpeg":
+            return .jpeg
+        case "png":
+            return .png
+        case "tif", "tiff":
+            return .tiff
+        case "heic", "heif":
+            return .heic
+        default:
+            return nil
+        }
+    }
+
+    /// True when the asset's display file can be safely overwritten in place without touching a RAW original.
+    public static func canOverwriteOriginal(asset: PhotoAsset) -> Bool {
+        !asset.displaysRawFile && writableOutputType(for: asset.displayURL) != nil
+    }
+
     /// Exports an edited JPEG copy into `destinationDirectory` (or alongside the source photo when `nil`),
     /// preserving EXIF/TIFF/GPS metadata while resetting orientation to `1` and updating pixel dimensions.
     /// Never overwrites existing files.
@@ -144,8 +168,70 @@ public enum ImageEditRenderer {
         let stem = asset.displayURL.deletingPathExtension().lastPathComponent
         let outputURL = uniqueOutputURL(in: destinationDir, baseStem: stem, ext: "jpg")
 
+        try writeRenderedImage(
+            rendered,
+            metadataSourceURL: asset.metadataURL,
+            to: outputURL,
+            outputType: .jpeg,
+            jpegQuality: jpegQuality
+        )
+
+        return outputURL
+    }
+
+    /// Atomically overwrites the asset's display file with rendered geometry edits while preserving EXIF metadata.
+    /// Throws `unsupportedOverwriteFormat` for standalone RAW files and unsupported extensions.
+    public static func overwriteOriginal(
+        asset: PhotoAsset,
+        params: PhotoEditParams,
+        jpegQuality: Double = 0.92
+    ) throws -> URL {
+        let targetURL = asset.displayURL.standardizedFileURL
+        guard canOverwriteOriginal(asset: asset),
+              let outputType = writableOutputType(for: targetURL) else {
+            throw ImageEditExportError.unsupportedOverwriteFormat
+        }
+
+        guard let decoded = ImageDecoder.loadFullPreview(
+            url: targetURL,
+            isRaw: false,
+            maxPixelDimension: 16384
+        ) else {
+            throw ImageEditExportError.failedToDecodeSource
+        }
+
+        guard let rendered = render(cgImage: decoded.image, params: params) else {
+            throw ImageEditExportError.failedToRender
+        }
+
+        let fm = FileManager.default
+        let directory = targetURL.deletingLastPathComponent()
+        let stem = targetURL.deletingPathExtension().lastPathComponent
+        let ext = targetURL.pathExtension
+        let tempURL = directory.appendingPathComponent(".\(stem).photoviewer-tmp-\(UUID().uuidString).\(ext)")
+        defer { try? fm.removeItem(at: tempURL) }
+
+        try writeRenderedImage(
+            rendered,
+            metadataSourceURL: asset.metadataURL,
+            to: tempURL,
+            outputType: outputType,
+            jpegQuality: jpegQuality
+        )
+
+        _ = try fm.replaceItemAt(targetURL, withItemAt: tempURL)
+        return targetURL
+    }
+
+    private static func writeRenderedImage(
+        _ rendered: CGImage,
+        metadataSourceURL: URL,
+        to outputURL: URL,
+        outputType: UTType,
+        jpegQuality: Double
+    ) throws {
         var properties: [CFString: Any] = [:]
-        if let source = CGImageSourceCreateWithURL(asset.metadataURL as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+        if let source = CGImageSourceCreateWithURL(metadataSourceURL as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
            let copied = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] {
             properties = copied
         }
@@ -154,7 +240,9 @@ public enum ImageEditRenderer {
         properties[kCGImagePropertyOrientation] = 1
         properties[kCGImagePropertyPixelWidth] = rendered.width
         properties[kCGImagePropertyPixelHeight] = rendered.height
-        properties[kCGImageDestinationLossyCompressionQuality] = jpegQuality
+        if outputType == .jpeg || outputType == .heic {
+            properties[kCGImageDestinationLossyCompressionQuality] = jpegQuality
+        }
 
         if var tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
             tiff[kCGImagePropertyTIFFOrientation] = 1
@@ -168,7 +256,7 @@ public enum ImageEditRenderer {
 
         guard let destination = CGImageDestinationCreateWithURL(
             outputURL as CFURL,
-            UTType.jpeg.identifier as CFString,
+            outputType.identifier as CFString,
             1,
             nil
         ) else {
@@ -179,8 +267,6 @@ public enum ImageEditRenderer {
         guard CGImageDestinationFinalize(destination) else {
             throw ImageEditExportError.failedToFinalize
         }
-
-        return outputURL
     }
 
     private static func uniqueOutputURL(in directory: URL, baseStem: String, ext: String) -> URL {
