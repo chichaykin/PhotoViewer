@@ -317,9 +317,9 @@ struct AppStrings: Sendable {
     var editResetHelp: String {
         t("Сбросить поворот, отражение, наклон и обрезку к оригиналу", "Reset rotation, flip, straighten, and crop to original")
     }
-    var editExportCopyButton: String { t("Экспорт копии в Edited/", "Export Copy to Edited/") }
+    var editExportCopyButton: String { t("Сохранить копию рядом", "Save Copy Next to Original") }
     var editExportCopyHelp: String {
-        t("Сохранить JPEG-копию с правками и EXIF в подпапку Edited/ (⌘⇧E)", "Save an edited JPEG copy with EXIF metadata to Edited/ (⌘⇧E)")
+        t("Сохранить JPEG-копию с правками и EXIF в ту же папку рядом с оригиналом (⌘⇧E)", "Save an edited JPEG copy with EXIF metadata in the same folder next to the original (⌘⇧E)")
     }
     var editExportingLabel: String { t("Экспорт…", "Exporting…") }
     var editDoneButton: String { t("Готово (Return)", "Done (Return)") }
@@ -331,7 +331,7 @@ struct AppStrings: Sendable {
     var editToastSaved: String { t("Правки сохранены", "Edits saved") }
     var editToastReset: String { t("Сброшено к оригиналу", "Reset to original") }
     var editToastAutoLeveled: String { t("Горизонт выровнен", "Horizon leveled") }
-    var editToastExported: String { t("Сохранено в Edited/", "Saved to Edited/") }
+    var editToastExported: String { t("Сохранено:", "Saved:") }
     var editToastExportFailed: String { t("Ошибка экспорта", "Export failed") }
     var editCancelHelp: String { t("Отменить несохранённые правки (Esc)", "Discard unsaved changes (Esc)") }
     var editCancelButton: String { t("Отмена", "Cancel") }
@@ -394,7 +394,7 @@ struct AppStrings: Sendable {
     func menuFilmstrip(_ visible: Bool) -> String { visible ? t("Скрыть ленту миниатюр", "Hide Filmstrip") : t("Показать ленту миниатюр", "Show Filmstrip") }
     func menuCleanMode(_ active: Bool) -> String { active ? t("Выйти из чистого экрана", "Exit Clean Mode") : t("Чистый экран", "Clean Mode") }
     func menuEditMode(_ active: Bool) -> String { active ? t("Завершить редактирование (\(keys.e))", "Finish Editing (\(keys.e))") : t("Редактировать геометрию (\(keys.e))", "Edit Geometry (\(keys.e))") }
-    var menuExportEditedCopy: String { t("Экспорт копии с правками в Edited/…", "Export Edited Copy to Edited/…") }
+    var menuExportEditedCopy: String { t("Сохранить копию с правками рядом…", "Save Edited Copy Next to Original…") }
     var menuResetEdits: String { t("Сбросить правки текущего кадра", "Reset Edits for Current Photo") }
 
     var menuCulling: String { t("Отбор", "Culling") }

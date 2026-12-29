@@ -114,13 +114,13 @@ public enum ImageEditRenderer {
         return sharedContext.createCGImage(image, from: finalRect, format: .RGBA8, colorSpace: colorSpace)
     }
 
-    /// Exports an edited JPEG copy into `<folderURL>/<subfolderName>/` preserving EXIF/TIFF/GPS metadata
-    /// while resetting orientation to `1` and updating pixel dimensions. Never overwrites existing files.
+    /// Exports an edited JPEG copy into `destinationDirectory` (or alongside the source photo when `nil`),
+    /// preserving EXIF/TIFF/GPS metadata while resetting orientation to `1` and updating pixel dimensions.
+    /// Never overwrites existing files.
     public static func exportEditedCopy(
         asset: PhotoAsset,
         params: PhotoEditParams,
-        in folderURL: URL,
-        subfolderName: String = "Edited",
+        in destinationDirectory: URL? = nil,
         jpegQuality: Double = 0.92
     ) throws -> URL {
         let isRaw = asset.displaysRawFile
@@ -137,9 +137,8 @@ public enum ImageEditRenderer {
         }
 
         let fm = FileManager.default
-        let destinationDir = folderURL
+        let destinationDir = (destinationDirectory ?? asset.displayURL.deletingLastPathComponent())
             .standardizedFileURL
-            .appendingPathComponent(subfolderName, isDirectory: true)
         try fm.createDirectory(at: destinationDir, withIntermediateDirectories: true)
 
         let stem = asset.displayURL.deletingPathExtension().lastPathComponent

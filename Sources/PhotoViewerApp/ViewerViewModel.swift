@@ -552,14 +552,12 @@ final class ViewerViewModel {
         isLoadingVision = false
 
         let asset = assets[clamped]
-        let expectedIndex = clamped
         let expectedID = asset.id
-        let snapshotAssets = assets
 
         metadataTask = Task { [weak self] in
             guard let self else { return }
             let metadata = await self.analysisCache.metadata(for: asset)
-            guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
+            guard !Task.isCancelled, self.currentAsset?.id == expectedID else { return }
             self.currentMetadata = metadata
             self.recomputeCoachReport()
         }
@@ -569,52 +567,52 @@ final class ViewerViewModel {
             guard let self else { return }
 
             if let cached = await self.cache.cachedFullImage(for: expectedID) {
-                guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
+                guard !Task.isCancelled, self.currentAsset?.id == expectedID else { return }
                 self.currentDecoded = cached
                 self.isLoadingImage = false
                 if let edit = self.savedEdits[expectedID], !edit.isIdentity {
-                    self.renderSavedEditIfNeeded(for: expectedID, decoded: cached.image, edit: edit, expectedIndex: expectedIndex)
+                    self.renderSavedEditIfNeeded(for: expectedID, decoded: cached.image, edit: edit)
                 } else {
-                    self.startHistogramAnalysis(assetID: expectedID, image: cached.image, expectedIndex: expectedIndex)
+                    self.startHistogramAnalysis(assetID: expectedID, image: cached.image)
                 }
-                self.startVisionAnalysis(assetID: expectedID, image: cached.image, expectedIndex: expectedIndex)
-                await self.cache.prefetch(around: expectedIndex, in: snapshotAssets, radius: 2)
+                self.startVisionAnalysis(assetID: expectedID, image: cached.image)
+                await self.cache.prefetch(around: self.selectedIndex, in: self.assets, radius: 2)
                 return
             }
 
             let decoded = await self.cache.fullImage(for: asset)
-            guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
+            guard !Task.isCancelled, self.currentAsset?.id == expectedID else { return }
             self.currentDecoded = decoded
             self.isLoadingImage = false
             if let decoded {
                 self.statusMessage = nil
                 if let edit = self.savedEdits[expectedID], !edit.isIdentity {
-                    self.renderSavedEditIfNeeded(for: expectedID, decoded: decoded.image, edit: edit, expectedIndex: expectedIndex)
+                    self.renderSavedEditIfNeeded(for: expectedID, decoded: decoded.image, edit: edit)
                 } else {
-                    self.startHistogramAnalysis(assetID: expectedID, image: decoded.image, expectedIndex: expectedIndex)
+                    self.startHistogramAnalysis(assetID: expectedID, image: decoded.image)
                 }
-                self.startVisionAnalysis(assetID: expectedID, image: decoded.image, expectedIndex: expectedIndex)
+                self.startVisionAnalysis(assetID: expectedID, image: decoded.image)
             } else {
                 self.statusMessage = "Не удалось декодировать «\(asset.displayName)»."
             }
-            await self.cache.prefetch(around: expectedIndex, in: snapshotAssets, radius: 2)
+            await self.cache.prefetch(around: self.selectedIndex, in: self.assets, radius: 2)
         }
     }
 
-    private func startVisionAnalysis(assetID: String, image: CGImage, expectedIndex: Int) {
+    private func startVisionAnalysis(assetID: String, image: CGImage) {
         visionTask?.cancel()
         isLoadingVision = true
         visionTask = Task { [weak self] in
             guard let self else { return }
             if let cached = await self.analysisCache.cachedVision(for: assetID) {
-                guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
+                guard !Task.isCancelled, self.currentAsset?.id == assetID else { return }
                 self.currentVisionResult = cached
                 self.isLoadingVision = false
                 self.recomputeCoachReport()
                 return
             }
             let result = await self.analysisCache.vision(for: assetID, image: image)
-            guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
+            guard !Task.isCancelled, self.currentAsset?.id == assetID else { return }
             self.currentVisionResult = result
             self.isLoadingVision = false
             self.recomputeCoachReport()
@@ -695,20 +693,20 @@ final class ViewerViewModel {
         select(index: targetIndex)
     }
 
-    private func startHistogramAnalysis(assetID: String, image: CGImage, expectedIndex: Int) {
+    private func startHistogramAnalysis(assetID: String, image: CGImage) {
         histogramTask?.cancel()
         isLoadingHistogram = true
         histogramTask = Task { [weak self] in
             guard let self else { return }
             if let cached = await self.analysisCache.cachedHistogram(for: assetID) {
-                guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
+                guard !Task.isCancelled, self.currentAsset?.id == assetID else { return }
                 self.currentHistogramResult = cached
                 self.isLoadingHistogram = false
                 self.recomputeCoachReport()
                 return
             }
             let result = await self.analysisCache.histogram(for: assetID, image: image)
-            guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
+            guard !Task.isCancelled, self.currentAsset?.id == assetID else { return }
             self.currentHistogramResult = result
             self.isLoadingHistogram = false
             self.recomputeCoachReport()
@@ -1138,19 +1136,22 @@ final class ViewerViewModel {
         guard let asset = currentAsset, let decoded = currentDecoded else { return }
 
         if committed == previous {
+            if !committed.isIdentity && currentRenderedEditedImage == nil {
+                renderSavedEditIfNeeded(for: asset.id, decoded: decoded.image, edit: committed)
+            }
             return
         }
 
         if committed.isIdentity {
             savedEdits.removeValue(forKey: asset.id)
             currentRenderedEditedImage = nil
-            startHistogramAnalysis(assetID: asset.id, image: decoded.image, expectedIndex: selectedIndex)
+            startHistogramAnalysis(assetID: asset.id, image: decoded.image)
             persistEdit(nil, for: asset.id)
             showToast(icon: "arrow.uturn.backward", text: strings.editToastReset)
         } else {
             savedEdits[asset.id] = committed
             persistEdit(committed, for: asset.id)
-            renderSavedEditIfNeeded(for: asset.id, decoded: decoded.image, edit: committed, expectedIndex: selectedIndex)
+            renderSavedEditIfNeeded(for: asset.id, decoded: decoded.image, edit: committed)
             showToast(icon: "checkmark.circle.fill", text: strings.editToastSaved)
         }
     }
@@ -1185,8 +1186,7 @@ final class ViewerViewModel {
     private func renderSavedEditIfNeeded(
         for assetID: String,
         decoded: CGImage,
-        edit: PhotoEditParams,
-        expectedIndex: Int
+        edit: PhotoEditParams
     ) {
         renderEditTask?.cancel()
         renderEditTask = Task { [weak self] in
@@ -1195,18 +1195,17 @@ final class ViewerViewModel {
             }.value
             guard !Task.isCancelled,
                   let self,
-                  self.selectedIndex == expectedIndex,
                   self.currentAsset?.id == assetID else {
                 return
             }
             self.currentRenderedEditedImage = rendered
             if let rendered {
-                self.recomputeHistogramForEditedImage(rendered, expectedIndex: expectedIndex, expectedAssetID: assetID)
+                self.recomputeHistogramForEditedImage(rendered, expectedAssetID: assetID)
             }
         }
     }
 
-    private func recomputeHistogramForEditedImage(_ image: CGImage, expectedIndex: Int, expectedAssetID: String) {
+    private func recomputeHistogramForEditedImage(_ image: CGImage, expectedAssetID: String) {
         histogramTask?.cancel()
         isLoadingHistogram = true
         histogramTask = Task { [weak self] in
@@ -1215,7 +1214,6 @@ final class ViewerViewModel {
             }.value
             guard !Task.isCancelled,
                   let self,
-                  self.selectedIndex == expectedIndex,
                   self.currentAsset?.id == expectedAssetID else {
                 return
             }
@@ -1319,7 +1317,7 @@ final class ViewerViewModel {
         currentRenderedEditedImage = nil
         isPeekingOriginal = false
         persistEdit(nil, for: asset.id)
-        startHistogramAnalysis(assetID: asset.id, image: decoded.image, expectedIndex: selectedIndex)
+        startHistogramAnalysis(assetID: asset.id, image: decoded.image)
         showToast(icon: "arrow.uturn.backward", text: strings.editToastReset)
     }
 
@@ -1332,32 +1330,58 @@ final class ViewerViewModel {
 
         // Persist edits too if exporting directly from Edit Mode.
         if isEditing {
+            let editChanged = savedEdits[asset.id] != paramsToExport
             savedEdits[asset.id] = paramsToExport
             persistEdit(paramsToExport, for: asset.id)
+            if let decoded = currentDecoded, editChanged || currentRenderedEditedImage == nil {
+                renderSavedEditIfNeeded(for: asset.id, decoded: decoded.image, edit: paramsToExport)
+            }
         }
 
+        let exportFolderURL = folderURL
         isExportingEdit = true
-        Task {
+        Task { [weak self] in
+            guard let self else { return }
             do {
-                let outputURL = try await Task.detached(priority: .userInitiated) {
-                    try ImageEditRenderer.exportEditedCopy(
+                let (outputURL, fileEntry) = try await Task.detached(priority: .userInitiated) {
+                    let url = try ImageEditRenderer.exportEditedCopy(
                         asset: asset,
-                        params: paramsToExport,
-                        in: folderURL
+                        params: paramsToExport
                     )
+                    let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+                    let entry = FileEntry(
+                        url: url,
+                        fileSizeBytes: Int64(values?.fileSize ?? 0),
+                        modificationDate: values?.contentModificationDate
+                    )
+                    return (url, entry)
                 }.value
-                isExportingEdit = false
-                showToast(
+
+                if self.folderURL == exportFolderURL,
+                   let newAsset = PhotoPairMerger.standaloneAsset(for: fileEntry),
+                   !self.assets.contains(where: { $0.id == newAsset.id }) {
+                    let previousSelectedID = self.currentAsset?.id
+                    self.assets.append(newAsset)
+                    PhotoPairMerger.sort(&self.assets)
+                    if let previousSelectedID,
+                       let updatedIndex = self.assets.firstIndex(where: { $0.id == previousSelectedID }) {
+                        self.selectedIndex = updatedIndex
+                    }
+                    self.refreshSessionSummary()
+                }
+
+                self.isExportingEdit = false
+                self.showToast(
                     icon: "checkmark.circle.fill",
-                    text: "\(strings.editToastExported) \(outputURL.lastPathComponent)",
+                    text: "\(self.strings.editToastExported) \(outputURL.lastPathComponent)",
                     revealURL: outputURL,
                     durationSeconds: 5.0
                 )
             } catch {
-                isExportingEdit = false
-                showToast(
+                self.isExportingEdit = false
+                self.showToast(
                     icon: "exclamationmark.triangle.fill",
-                    text: "\(strings.editToastExportFailed): \(error.localizedDescription)",
+                    text: "\(self.strings.editToastExportFailed): \(error.localizedDescription)",
                     isWarning: true,
                     durationSeconds: 4.5
                 )

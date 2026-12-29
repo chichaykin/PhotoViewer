@@ -84,7 +84,21 @@ public enum PhotoPairMerger {
             }
         }
 
-        result.sort { lhs, rhs in
+        sort(&result)
+
+        return result
+    }
+
+    public static func standaloneAsset(for entry: FileEntry) -> PhotoAsset? {
+        guard let kind = SupportedImageFormats.kind(forExtension: entry.url.pathExtension) else {
+            return nil
+        }
+        let directoryPath = entry.url.deletingLastPathComponent().standardizedFileURL.path
+        return makeStandaloneAsset(from: ClassifiedEntry(entry: entry, kind: kind), directoryPath: directoryPath)
+    }
+
+    public static func sort(_ assets: inout [PhotoAsset]) {
+        assets.sort { lhs, rhs in
             let lhsDir = lhs.displayURL.deletingLastPathComponent().standardizedFileURL.path
             let rhsDir = rhs.displayURL.deletingLastPathComponent().standardizedFileURL.path
             if lhsDir != rhsDir {
@@ -96,8 +110,6 @@ public enum PhotoPairMerger {
             }
             return lhs.displayURL.lastPathComponent.localizedStandardCompare(rhs.displayURL.lastPathComponent) == .orderedAscending
         }
-
-        return result
     }
 
     private static func makeStandaloneAsset(from item: ClassifiedEntry, directoryPath: String) -> PhotoAsset {

@@ -307,7 +307,7 @@ struct EditPanelView: View {
                     .help(s.editResetHelp)
                 }
 
-                // 5. Export Copy to Edited/
+                // 5. Save Copy Next to Original
                 Button {
                     viewModel.exportCurrentEditedCopy()
                 } label: {

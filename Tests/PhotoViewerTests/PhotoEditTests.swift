@@ -110,13 +110,14 @@ final class PhotoEditTests: XCTestCase {
         XCTAssertNil(afterClear.edit(for: "asset-1"))
     }
 
-    func testExportEditedCopyWritesJpegToEditedSubfolderWithExif() throws {
+    func testExportEditedCopyWritesJpegInSameFolderWithExif() throws {
         let fm = FileManager.default
         let tempRoot = fm.temporaryDirectory.appendingPathComponent("PhotoViewerExportEditTests-\(UUID().uuidString)", isDirectory: true)
-        try fm.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        let nestedDir = tempRoot.appendingPathComponent("Nested", isDirectory: true)
+        try fm.createDirectory(at: nestedDir, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: tempRoot) }
 
-        let sourceURL = tempRoot.appendingPathComponent("DSC_0042.jpg")
+        let sourceURL = nestedDir.appendingPathComponent("DSC_0042.jpg")
         let srcImage = try makeQuadrantImage(width: 400, height: 300)
 
         let sourceProps: [CFString: Any] = [
@@ -153,13 +154,21 @@ final class PhotoEditTests: XCTestCase {
             cropRect: PhotoCoachCore.NormalizedRect(x: 0.0, y: 0.0, width: 1.0, height: 1.0)
         )
 
-        let exported1 = try ImageEditRenderer.exportEditedCopy(asset: asset, params: params, in: tempRoot)
-        let exported2 = try ImageEditRenderer.exportEditedCopy(asset: asset, params: params, in: tempRoot)
+        let exported1 = try ImageEditRenderer.exportEditedCopy(asset: asset, params: params)
+        let exported2 = try ImageEditRenderer.exportEditedCopy(asset: asset, params: params)
 
-        XCTAssertEqual(exported1.deletingLastPathComponent().lastPathComponent, "Edited")
+        XCTAssertEqual(exported1.deletingLastPathComponent().standardizedFileURL, nestedDir.standardizedFileURL)
+        XCTAssertEqual(exported2.deletingLastPathComponent().standardizedFileURL, nestedDir.standardizedFileURL)
         XCTAssertEqual(exported1.lastPathComponent, "DSC_0042_edited.jpg")
         XCTAssertEqual(exported2.lastPathComponent, "DSC_0042_edited_2.jpg")
+        XCTAssertFalse(fm.fileExists(atPath: tempRoot.appendingPathComponent("Edited").path))
+        XCTAssertFalse(fm.fileExists(atPath: nestedDir.appendingPathComponent("Edited").path))
         XCTAssertTrue(fm.fileExists(atPath: sourceURL.path))
+
+        let entry = FileEntry(url: exported1)
+        let standalone = try XCTUnwrap(PhotoPairMerger.standaloneAsset(for: entry))
+        let merged = try XCTUnwrap(PhotoPairMerger.merge(entries: [entry]).first)
+        XCTAssertEqual(standalone.id, merged.id)
 
         let exportedSource = try XCTUnwrap(CGImageSourceCreateWithURL(exported1 as CFURL, nil))
         let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(exportedSource, 0, nil) as? [CFString: Any])
