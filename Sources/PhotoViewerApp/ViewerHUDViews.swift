@@ -45,6 +45,18 @@ struct TopHUDBar: View {
                                 .opacity(0.18),
                             in: Capsule()
                         )
+
+                    if viewModel.currentHasEdits && !viewModel.isEditing {
+                        Text(viewModel.isPeekingOriginal ? s.t("Оригинал", "Original") : s.editEditedBadge)
+                            .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                            .foregroundStyle(viewModel.isPeekingOriginal ? Color.white.opacity(0.9) : Color(red: 0.40, green: 0.78, blue: 1.0))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(
+                                (viewModel.isPeekingOriginal ? Color.white : Color(red: 0.35, green: 0.72, blue: 1.0)).opacity(0.18),
+                                in: Capsule()
+                            )
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -161,12 +173,37 @@ struct TopHUDBar: View {
                 }
 
                 HUDIconButton(
+                    systemName: "crop.rotate",
+                    isActive: viewModel.isEditing,
+                    help: s.editButtonHelp(isEditing: viewModel.isEditing)
+                ) {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        viewModel.toggleEditMode()
+                    }
+                }
+
+                if viewModel.currentHasEdits || viewModel.isEditing {
+                    HUDIconButton(
+                        systemName: viewModel.isPeekingOriginal ? "eye.fill" : "eye",
+                        isActive: viewModel.isPeekingOriginal,
+                        help: s.peekOriginalButtonHelp
+                    ) {
+                        viewModel.isPeekingOriginal.toggle()
+                    }
+                }
+
+                HUDIconButton(
                     systemName: "sidebar.right",
-                    isActive: viewModel.isInspectorVisible,
+                    isActive: viewModel.isInspectorVisible && !viewModel.isEditing,
                     help: s.inspectorHelp(isVisible: viewModel.isInspectorVisible)
                 ) {
                     withAnimation(.easeOut(duration: 0.18)) {
-                        viewModel.toggleInspector()
+                        if viewModel.isEditing {
+                            viewModel.exitEditMode(commit: true)
+                            viewModel.isInspectorVisible = true
+                        } else {
+                            viewModel.toggleInspector()
+                        }
                     }
                 }
 
@@ -355,6 +392,7 @@ struct WelcomeEmptyView: View {
                         ShortcutBadge(keys: "\(k.p) / \(k.x)", label: s.badgeCull)
                         ShortcutBadge(keys: k.f, label: s.badgeFace)
                         ShortcutBadge(keys: k.v, label: s.badgeVision)
+                        ShortcutBadge(keys: k.e, label: s.badgeEdit)
                         ShortcutBadge(keys: k.t, label: s.badgeFilmstrip)
                         ShortcutBadge(keys: "Tab", label: s.badgeClean)
                     }

@@ -264,6 +264,78 @@ struct AppStrings: Sendable {
     func horizonInlineTitle(isVisible: Bool) -> String {
         isVisible ? t("Скрыть горизонт (\(keys.v))", "Hide horizon (\(keys.v))") : t("Горизонт (\(keys.v))", "Horizon (\(keys.v))")
     }
+    var straightenInlineTitle: String { t("Выровнять (\(keys.e))", "Straighten (\(keys.e))") }
+    var straightenInlineHelp: String {
+        t("Открыть редактирование и автоматически выровнять горизонт по Vision (\(keys.e))", "Open Edit Mode and auto-straighten horizon with Vision (\(keys.e))")
+    }
+
+    // MARK: - Edit Mode
+    func editButtonHelp(isEditing: Bool) -> String {
+        if isEditing {
+            return t("Завершить и сохранить правки (\(keys.e) или Return)", "Finish and save edits (\(keys.e) or Return)")
+        }
+        return t("Редактирование: горизонт, обрезка, поворот (\(keys.e))", "Edit geometry: straighten, crop, rotate (\(keys.e))")
+    }
+    var peekOriginalButtonHelp: String {
+        t("Сравнить с оригиналом (удерживайте или нажмите \\)", "Compare with original (press \\)")
+    }
+    var editPanelTitle: String { t("РЕДАКТИРОВАНИЕ", "EDIT GEOMETRY") }
+    var editNonDestructiveBadge: String { t("Оригинал не меняется", "Non-destructive") }
+    var editSectionStraighten: String { t("ГОРИЗОНТ", "STRAIGHTEN") }
+    var editAutoVisionButton: String { t("Авто по Vision", "Auto (Vision)") }
+    var editAutoVisionHelp: String {
+        t("Выровнять горизонт по углу, найденному Apple Vision", "Auto-level horizon using the angle detected by Apple Vision")
+    }
+    func editAutoVisionUnavailableHelp() -> String {
+        t("Apple Vision не нашёл уверенную линию горизонта на этом кадре", "Apple Vision did not detect a confident horizon line in this photo")
+    }
+    var editAngleResetHelp: String {
+        t("Сбросить угол наклона в 0°", "Reset straighten angle to 0°")
+    }
+    var editNudgeMinusHelp: String {
+        t("Повернуть на −0.5° против часовой стрелки", "Rotate −0.5° counter-clockwise")
+    }
+    var editNudgePlusHelp: String {
+        t("Повернуть на +0.5° по часовой стрелке", "Rotate +0.5° clockwise")
+    }
+    var editSectionRotateFlip: String { t("ПОВОРОТ И ОТРАЖЕНИЕ", "ROTATE & FLIP") }
+    var editRotateLeftHelp: String { t("Повернуть на 90° влево", "Rotate 90° left") }
+    var editRotateRightHelp: String { t("Повернуть на 90° вправо", "Rotate 90° right") }
+    var editFlipHorizontalHelp: String { t("Отразить по горизонтали", "Flip horizontally") }
+    var editFlipVerticalHelp: String { t("Отразить по вертикали", "Flip vertically") }
+    var editSectionCrop: String { t("ОБРЕЗКА", "CROP") }
+    func editAspectPresetHelp(_ preset: CropAspectPreset) -> String {
+        t("Установить пропорции обрезки: \(preset.localizedName(in: .russian))", "Set crop aspect ratio: \(preset.localizedName(in: .english))")
+    }
+    var editSwapOrientationTitle: String { t("Повернуть рамку", "Swap orientation") }
+    var editSwapOrientationHelp: String {
+        t("Переключить ориентацию рамки обрезки (горизонтальная ↔ вертикальная)", "Swap crop frame orientation (landscape ↔ portrait)")
+    }
+    var editPeekOriginalTitle: String { t("Оригинал (\\)", "Original (\\)") }
+    var editShowEditedTitle: String { t("С правками (\\)", "Edited (\\)") }
+    var editResetButton: String { t("Сбросить всё", "Reset All") }
+    var editResetHelp: String {
+        t("Сбросить поворот, отражение, наклон и обрезку к оригиналу", "Reset rotation, flip, straighten, and crop to original")
+    }
+    var editExportCopyButton: String { t("Экспорт копии в Edited/", "Export Copy to Edited/") }
+    var editExportCopyHelp: String {
+        t("Сохранить JPEG-копию с правками и EXIF в подпапку Edited/ (⌘⇧E)", "Save an edited JPEG copy with EXIF metadata to Edited/ (⌘⇧E)")
+    }
+    var editExportingLabel: String { t("Экспорт…", "Exporting…") }
+    var editDoneButton: String { t("Готово (Return)", "Done (Return)") }
+    var editDoneHelp: String {
+        t("Сохранить неразрушающие правки и выйти из режима редактирования (Return)", "Save non-destructive edits and exit Edit Mode (Return)")
+    }
+    var editCropDimensionsLabel: String { t("Итоговый размер", "Output size") }
+    var editEditedBadge: String { t("Изменён", "Edited") }
+    var editToastSaved: String { t("Правки сохранены", "Edits saved") }
+    var editToastReset: String { t("Сброшено к оригиналу", "Reset to original") }
+    var editToastAutoLeveled: String { t("Горизонт выровнен", "Horizon leveled") }
+    var editToastExported: String { t("Сохранено в Edited/", "Saved to Edited/") }
+    var editToastExportFailed: String { t("Ошибка экспорта", "Export failed") }
+    var editCancelHelp: String { t("Отменить несохранённые правки (Esc)", "Discard unsaved changes (Esc)") }
+    var editCancelButton: String { t("Отмена", "Cancel") }
+    var badgeEdit: String { t("Правки", "Edit") }
 
     // MARK: - Session Summary
     var summaryTitle: String { t("Итоги съёмки", "Session Summary") }
@@ -321,6 +393,9 @@ struct AppStrings: Sendable {
     func menuGrid(_ visible: Bool) -> String { visible ? t("Скрыть сетку третей", "Hide Rule of Thirds Grid") : t("Показать сетку третей", "Show Rule of Thirds Grid") }
     func menuFilmstrip(_ visible: Bool) -> String { visible ? t("Скрыть ленту миниатюр", "Hide Filmstrip") : t("Показать ленту миниатюр", "Show Filmstrip") }
     func menuCleanMode(_ active: Bool) -> String { active ? t("Выйти из чистого экрана", "Exit Clean Mode") : t("Чистый экран", "Clean Mode") }
+    func menuEditMode(_ active: Bool) -> String { active ? t("Завершить редактирование (\(keys.e))", "Finish Editing (\(keys.e))") : t("Редактировать геометрию (\(keys.e))", "Edit Geometry (\(keys.e))") }
+    var menuExportEditedCopy: String { t("Экспорт копии с правками в Edited/…", "Export Edited Copy to Edited/…") }
+    var menuResetEdits: String { t("Сбросить правки текущего кадра", "Reset Edits for Current Photo") }
 
     var menuCulling: String { t("Отбор", "Culling") }
     var menuMarkPick: String { t("Отметить «Лучшее» (\(keys.p))", "Flag as Pick (\(keys.p))") }

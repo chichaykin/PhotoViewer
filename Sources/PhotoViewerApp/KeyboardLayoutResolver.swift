@@ -14,6 +14,7 @@ struct KeyboardShortcutLabels: Equatable, Sendable {
     let x: String
     let u: String
     let z: String
+    let e: String
 
     static func fallback(forInputLanguage code: String) -> KeyboardShortcutLabels {
         if code.lowercased().hasPrefix("ru") {
@@ -27,7 +28,8 @@ struct KeyboardShortcutLabels: Equatable, Sendable {
                 p: "З",
                 x: "Ч",
                 u: "Г",
-                z: "Я"
+                z: "Я",
+                e: "У"
             )
         }
         return KeyboardShortcutLabels(
@@ -40,7 +42,8 @@ struct KeyboardShortcutLabels: Equatable, Sendable {
             p: "P",
             x: "X",
             u: "U",
-            z: "Z"
+            z: "Z",
+            e: "E"
         )
     }
 }
@@ -131,7 +134,8 @@ final class KeyboardLayoutResolver {
             p: label(for: ViewerKeyCode.keyP, fallback: fallback.p),
             x: label(for: ViewerKeyCode.keyX, fallback: fallback.x),
             u: label(for: ViewerKeyCode.keyU, fallback: fallback.u),
-            z: label(for: ViewerKeyCode.keyZ, fallback: fallback.z)
+            z: label(for: ViewerKeyCode.keyZ, fallback: fallback.z),
+            e: label(for: ViewerKeyCode.keyE, fallback: fallback.e)
         )
     }
 

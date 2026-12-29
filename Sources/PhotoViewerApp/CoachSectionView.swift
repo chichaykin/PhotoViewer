@@ -124,6 +124,11 @@ struct CoachSectionView: View {
                                         withAnimation(.easeInOut(duration: 0.2)) {
                                             viewModel.zoomToPrimarySubject()
                                         }
+                                    },
+                                    onStraighten: {
+                                        withAnimation(.easeOut(duration: 0.18)) {
+                                            viewModel.openEditModeAndAutoStraighten()
+                                        }
                                     }
                                 )
                             }
@@ -227,6 +232,7 @@ private struct CoachFindingCard: View {
     let onToggleZebra: () -> Void
     let onToggleVision: () -> Void
     let onZoomToSubject: () -> Void
+    let onStraighten: () -> Void
 
     @State private var isLessonExpanded = false
 
@@ -377,23 +383,40 @@ private struct CoachFindingCard: View {
                 }
 
                 if isHorizonFinding {
-                    Button(action: onToggleVision) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "level")
-                                .font(.system(size: 9.5))
-                            Text(strings.horizonInlineTitle(isVisible: isVisionVisible))
-                                .font(.system(size: 10.2, weight: .semibold))
+                    HStack(spacing: 6) {
+                        Button(action: onStraighten) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "crop.rotate")
+                                    .font(.system(size: 9.5))
+                                Text(strings.straightenInlineTitle)
+                                    .font(.system(size: 10.2, weight: .semibold))
+                            }
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3.5)
+                            .background(Color(red: 1.0, green: 0.72, blue: 0.22), in: Capsule())
                         }
-                        .foregroundStyle(isVisionVisible ? .black : .white.opacity(0.9))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3.5)
-                        .background(
-                            isVisionVisible ? Color.white : Color.white.opacity(0.12),
-                            in: Capsule()
-                        )
+                        .buttonStyle(.plain)
+                        .help(strings.straightenInlineHelp)
+
+                        Button(action: onToggleVision) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "level")
+                                    .font(.system(size: 9.5))
+                                Text(strings.horizonInlineTitle(isVisible: isVisionVisible))
+                                    .font(.system(size: 10.2, weight: .semibold))
+                            }
+                            .foregroundStyle(isVisionVisible ? .black : .white.opacity(0.9))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3.5)
+                            .background(
+                                isVisionVisible ? Color.white : Color.white.opacity(0.12),
+                                in: Capsule()
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help(strings.visionOverlayHelp(isVisible: isVisionVisible))
                     }
-                    .buttonStyle(.plain)
-                    .help(strings.visionOverlayHelp(isVisible: isVisionVisible))
                 }
             }
             .padding(8)

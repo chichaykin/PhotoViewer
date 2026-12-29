@@ -1,4 +1,5 @@
 import AppKit
+import MediaEngine
 import PhotoCoachCore
 import SwiftUI
 
@@ -13,16 +14,19 @@ struct PhotoCanvasView: View {
             ZStack {
                 Color.black
 
-                if let decoded = viewModel.currentDecoded {
+                if viewModel.isEditing, let decoded = viewModel.currentDecoded {
+                    editCanvasContent(decoded: decoded, viewport: geometry.size)
+                } else if let displayImage = viewModel.displayedImage {
                     let fitSize = viewModel.fitSize
 
                     ZStack {
-                        Image(decorative: decoded.image, scale: 1.0, orientation: .up)
+                        Image(decorative: displayImage, scale: 1.0, orientation: .up)
                             .resizable()
                             .interpolation(.high)
                             .aspectRatio(contentMode: .fit)
 
                         if viewModel.isZebraOverlayVisible,
+                           !viewModel.isPeekingOriginal,
                            let zebraImage = viewModel.currentHistogramResult?.clippingOverlay {
                             Image(decorative: zebraImage, scale: 1.0, orientation: .up)
                                 .resizable()
@@ -37,6 +41,7 @@ struct PhotoCanvasView: View {
                         }
 
                         if viewModel.isVisionOverlayVisible,
+                           !viewModel.currentHasEdits,
                            let vision = viewModel.currentVisionResult {
                             VisionOverlayView(result: vision, zoomScale: viewModel.zoomScale)
                                 .allowsHitTesting(false)
@@ -66,14 +71,17 @@ struct PhotoCanvasView: View {
             .gesture(
                 SpatialTapGesture(count: 2)
                     .onEnded { value in
+                        guard !viewModel.isEditing else { return }
                         withAnimation(.easeInOut(duration: 0.2)) {
                             viewModel.toggleFitAndActualSize(anchorInViewport: value.location)
                         }
-                    }
+                    },
+                isEnabled: !viewModel.isEditing
             )
             .simultaneousGesture(
                 MagnifyGesture()
                     .onChanged { value in
+                        guard !viewModel.isEditing else { return }
                         let base = gestureBaseScale ?? viewModel.zoomScale
                         if gestureBaseScale == nil {
                             gestureBaseScale = base
@@ -83,18 +91,20 @@ struct PhotoCanvasView: View {
                         viewModel.panOffset = viewModel.clampedPanOffset(viewModel.panOffset, forScale: proposed)
                     }
                     .onEnded { _ in
+                        guard !viewModel.isEditing else { return }
                         if viewModel.zoomScale <= 1.03 {
                             withAnimation(.easeOut(duration: 0.18)) {
                                 viewModel.resetZoom()
                             }
                         }
                         gestureBaseScale = nil
-                    }
+                    },
+                isEnabled: !viewModel.isEditing
             )
             .simultaneousGesture(
                 DragGesture(minimumDistance: 2)
                     .onChanged { value in
-                        guard viewModel.isZoomed else { return }
+                        guard !viewModel.isEditing, viewModel.isZoomed else { return }
                         let base = gestureBaseOffset ?? viewModel.panOffset
                         if gestureBaseOffset == nil {
                             gestureBaseOffset = base
@@ -107,10 +117,80 @@ struct PhotoCanvasView: View {
                     }
                     .onEnded { _ in
                         gestureBaseOffset = nil
-                    }
+                    },
+                isEnabled: !viewModel.isEditing
             )
         }
         .ignoresSafeArea()
+    }
+
+    @ViewBuilder
+    private func editCanvasContent(decoded: DecodedImageResult, viewport: CGSize) -> some View {
+        let draft = viewModel.draftEdit
+        let topPad: CGFloat = 76
+        let bottomPad: CGFloat = viewModel.isFilmstripVisible ? 132 : 30
+        let leadingPad: CGFloat = 32
+        let trailingPad: CGFloat = 362
+
+        let availW = max(120, viewport.width - leadingPad - trailingPad)
+        let availH = max(120, viewport.height - topPad - bottomPad)
+
+        let oriented = EditGeometryMath.orientedDimensions(
+            width: Double(decoded.image.width),
+            height: Double(decoded.image.height),
+            quarterTurnsClockwise: draft.quarterTurnsClockwise
+        )
+        let scale = min(availW / max(1, CGFloat(oriented.width)), availH / max(1, CGFloat(oriented.height)))
+        let frameSize = CGSize(
+            width: CGFloat(oriented.width) * scale,
+            height: CGFloat(oriented.height) * scale
+        )
+        let isOddTurn = draft.quarterTurnsClockwise % 2 == 1
+        let preRotW = isOddTurn ? frameSize.height : frameSize.width
+        let preRotH = isOddTurn ? frameSize.width : frameSize.height
+        let fillScale = EditGeometryMath.inscribeFillScale(
+            width: oriented.width,
+            height: oriented.height,
+            angleDegrees: draft.straightenDegrees
+        )
+
+        ZStack {
+            if viewModel.isPeekingOriginal {
+                Image(decorative: decoded.image, scale: 1.0, orientation: .up)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: availW, maxHeight: availH)
+            } else {
+                ZStack {
+                    Image(decorative: decoded.image, scale: 1.0, orientation: .up)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: preRotW, height: preRotH)
+                        .rotationEffect(.degrees(Double(draft.quarterTurnsClockwise * 90)))
+                        .scaleEffect(x: draft.flipHorizontal ? -1 : 1, y: draft.flipVertical ? -1 : 1)
+                        .rotationEffect(.degrees(draft.straightenDegrees))
+                        .scaleEffect(fillScale)
+                        .frame(width: frameSize.width, height: frameSize.height)
+                        .clipped()
+
+                    CropStraightenOverlayView(
+                        cropRect: $viewModel.draftEdit.cropRect,
+                        orientedWidth: oriented.width,
+                        orientedHeight: oriented.height,
+                        lockedPixelAspect: viewModel.draftLockedPixelAspect(),
+                        showFineStraightenGrid: viewModel.isDraggingStraighten
+                    )
+                    .frame(width: frameSize.width, height: frameSize.height)
+                }
+                .frame(width: frameSize.width, height: frameSize.height)
+            }
+        }
+        .frame(width: availW, height: availH)
+        .padding(.top, topPad)
+        .padding(.bottom, bottomPad)
+        .padding(.leading, leadingPad)
+        .padding(.trailing, trailingPad)
     }
 
     private func syncViewportMetrics(_ size: CGSize) {

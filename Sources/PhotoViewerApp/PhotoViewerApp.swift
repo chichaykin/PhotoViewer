@@ -136,6 +136,26 @@ struct PhotoViewerApp: App {
 
                 Divider()
 
+                Button(s.menuEditMode(viewModel.isEditing)) {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        viewModel.toggleEditMode()
+                    }
+                }
+                .disabled(!viewModel.hasAssets)
+
+                Button(s.menuExportEditedCopy) {
+                    viewModel.exportCurrentEditedCopy()
+                }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .disabled(!viewModel.hasAssets || (viewModel.isEditing ? viewModel.draftEdit.isIdentity : !viewModel.currentHasEdits))
+
+                Button(s.menuResetEdits) {
+                    viewModel.resetCurrentSavedEdit()
+                }
+                .disabled(!viewModel.hasAssets || (viewModel.isEditing ? viewModel.draftEdit.isIdentity : !viewModel.currentHasEdits))
+
+                Divider()
+
                 Button(s.menuTrashCurrent) {
                     viewModel.requestTrashCurrent()
                 }
@@ -190,7 +210,12 @@ private struct ViewerRootView: View {
                     HStack(spacing: 0) {
                         Spacer(minLength: 0)
 
-                        if !viewModel.isCleanMode && viewModel.isInspectorVisible {
+                        if !viewModel.isCleanMode && viewModel.isEditing {
+                            EditPanelView(viewModel: viewModel)
+                                .padding(.trailing, 18)
+                                .padding(.vertical, 12)
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                        } else if !viewModel.isCleanMode && viewModel.isInspectorVisible {
                             InspectorPanelView(viewModel: viewModel)
                                 .padding(.trailing, 18)
                                 .padding(.vertical, 12)
@@ -210,6 +235,7 @@ private struct ViewerRootView: View {
                 .animation(.easeOut(duration: 0.18), value: viewModel.isCleanMode)
                 .animation(.easeOut(duration: 0.18), value: viewModel.isFilmstripVisible)
                 .animation(.easeOut(duration: 0.18), value: viewModel.isInspectorVisible)
+                .animation(.easeOut(duration: 0.18), value: viewModel.isEditing)
                 .animation(.easeOut(duration: 0.18), value: viewModel.activeToast)
             } else {
                 WelcomeEmptyView(viewModel: viewModel)

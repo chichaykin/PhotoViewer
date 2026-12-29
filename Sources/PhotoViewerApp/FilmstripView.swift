@@ -132,6 +132,7 @@ struct FilmstripView: View {
                                     isSelected: item.index == viewModel.selectedIndex,
                                     severity: viewModel.folderSeverities[item.asset.id],
                                     flag: viewModel.flag(for: item.asset),
+                                    isEdited: viewModel.hasEdits(for: item.asset),
                                     loadThumbnail: {
                                         await viewModel.thumbnail(for: item.asset)
                                     }
@@ -217,6 +218,7 @@ private struct FilmstripThumbnailCell: View {
     let isSelected: Bool
     let severity: FindingSeverity?
     let flag: CullingFlag
+    let isEdited: Bool
     let loadThumbnail: () async -> CGImage?
 
     @State private var thumbnail: CGImage?
@@ -303,18 +305,28 @@ private struct FilmstripThumbnailCell: View {
                 Spacer(minLength: 0)
             }
 
-            if asset.isPairedRawAndJpeg || asset.primaryKind == .raw {
+            if isEdited || asset.isPairedRawAndJpeg || asset.primaryKind == .raw {
                 VStack {
                     Spacer(minLength: 0)
-                    HStack {
+                    HStack(spacing: 4) {
+                        if isEdited {
+                            Image(systemName: "crop.rotate")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(3)
+                                .background(Color.accentColor.opacity(0.9), in: Circle())
+                                .padding(4)
+                        }
                         Spacer(minLength: 0)
-                        Text(asset.badgeLabel)
-                            .font(.system(size: 8.5, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1.5)
-                            .background(.black.opacity(0.68), in: Capsule())
-                            .padding(4)
+                        if asset.isPairedRawAndJpeg || asset.primaryKind == .raw {
+                            Text(asset.badgeLabel)
+                                .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1.5)
+                                .background(.black.opacity(0.68), in: Capsule())
+                                .padding(4)
+                        }
                     }
                 }
             }

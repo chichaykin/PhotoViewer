@@ -38,6 +38,13 @@ final class ViewerViewModel {
     var isZebraOverlayVisible: Bool = false
     var isGridOverlayVisible: Bool = false
     var isVisionOverlayVisible: Bool = false
+    var isEditing: Bool = false
+    var isPeekingOriginal: Bool = false
+    var isDraggingStraighten: Bool = false
+    var isExportingEdit: Bool = false
+    var draftEdit: PhotoEditParams = .identity
+    var savedEdits: [String: PhotoEditParams] = [:]
+    var currentRenderedEditedImage: CGImage?
     var isSessionSummaryPresented: Bool = false
     var filmstripFilter: FilmstripFilter = .all
     var cullingFlags: [String: CullingFlag] = [:]
@@ -59,6 +66,7 @@ final class ViewerViewModel {
     let cache = ImagePrefetchCache()
     let analysisCache = PhotoAnalysisCache()
     let cullingStore = CullingStore()
+    let editStore = EditStore()
     let keyboardLayout = KeyboardLayoutResolver()
     private let coachEngine = ExposureCoachEngine()
     private static let cameraProfileDefaultsKey = "PhotoViewer.cameraProfile"
@@ -70,6 +78,7 @@ final class ViewerViewModel {
     private var histogramTask: Task<Void, Never>?
     private var visionTask: Task<Void, Never>?
     private var folderScanTask: Task<Void, Never>?
+    private var renderEditTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
     private var folderMetadataByID: [String: PhotoMetadata] = [:]
     private var folderReportsByID: [String: PhotoCoachReport] = [:]
@@ -278,6 +287,63 @@ final class ViewerViewModel {
         !assets.isEmpty
     }
 
+    var currentSavedEdit: PhotoEditParams? {
+        guard let asset = currentAsset,
+              let edit = savedEdits[asset.id],
+              !edit.isIdentity else {
+            return nil
+        }
+        return edit
+    }
+
+    var currentHasEdits: Bool {
+        currentSavedEdit != nil
+    }
+
+    func hasEdits(for asset: PhotoAsset) -> Bool {
+        guard let edit = savedEdits[asset.id] else { return false }
+        return !edit.isIdentity
+    }
+
+    var displayedImage: CGImage? {
+        if isPeekingOriginal {
+            return currentDecoded?.image
+        }
+        return currentRenderedEditedImage ?? currentDecoded?.image
+    }
+
+    var autoVisionStraightenDegrees: Double? {
+        guard let vision = currentVisionResult,
+              let angle = vision.horizonAngleDegrees,
+              vision.horizonConfidence >= 0.35,
+              abs(angle) >= 0.2 else {
+            return nil
+        }
+        return angle
+    }
+
+    var draftOrientedPixelSize: CGSize? {
+        guard let decoded = currentDecoded else { return nil }
+        let oriented = EditGeometryMath.orientedDimensions(
+            width: Double(decoded.image.width),
+            height: Double(decoded.image.height),
+            quarterTurnsClockwise: draftEdit.quarterTurnsClockwise
+        )
+        return CGSize(width: oriented.width, height: oriented.height)
+    }
+
+    var draftOutputDimensionsText: String? {
+        guard let base = currentDecoded?.pixelSize else { return nil }
+        let oriented = EditGeometryMath.orientedDimensions(
+            width: Double(base.width),
+            height: Double(base.height),
+            quarterTurnsClockwise: draftEdit.quarterTurnsClockwise
+        )
+        let w = max(1, Int((oriented.width * draftEdit.cropRect.width).rounded()))
+        let h = max(1, Int((oriented.height * draftEdit.cropRect.height).rounded()))
+        return "\(w) × \(h)"
+    }
+
     var isZoomed: Bool {
         zoomScale > 1.01
     }
@@ -288,6 +354,9 @@ final class ViewerViewModel {
     }
 
     var dimensionsText: String? {
+        if !isEditing, !isPeekingOriginal, currentHasEdits, let rendered = currentRenderedEditedImage {
+            return "\(rendered.width) × \(rendered.height)"
+        }
         if let decoded = currentDecoded {
             let width = Int(decoded.pixelSize.width.rounded())
             let height = Int(decoded.pixelSize.height.rounded())
@@ -301,27 +370,35 @@ final class ViewerViewModel {
         return nil
     }
 
+    private var activeCanvasImageSize: CGSize? {
+        if isEditing, let oriented = draftOrientedPixelSize, oriented.width > 0, oriented.height > 0 {
+            return oriented
+        }
+        if let img = displayedImage, img.width > 0, img.height > 0 {
+            return CGSize(width: img.width, height: img.height)
+        }
+        return nil
+    }
+
     var fitSize: CGSize {
-        guard let decoded = currentDecoded,
+        guard let imageSize = activeCanvasImageSize,
               viewportSize.width > 0,
               viewportSize.height > 0,
-              decoded.image.width > 0,
-              decoded.image.height > 0 else {
+              imageSize.width > 0,
+              imageSize.height > 0 else {
             return viewportSize
         }
-        let imageWidth = CGFloat(decoded.image.width)
-        let imageHeight = CGFloat(decoded.image.height)
-        let widthRatio = viewportSize.width / imageWidth
-        let heightRatio = viewportSize.height / imageHeight
+        let widthRatio = viewportSize.width / imageSize.width
+        let heightRatio = viewportSize.height / imageSize.height
         let scale = min(widthRatio, heightRatio)
-        return CGSize(width: imageWidth * scale, height: imageHeight * scale)
+        return CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
     }
 
     /// Scale multiplier relative to aspect-fit size where 1 image pixel equals 1 physical screen pixel.
     var actualSizeScale: CGFloat {
-        guard let decoded = currentDecoded, fitSize.width > 0 else { return 1.0 }
+        guard let imageSize = activeCanvasImageSize, fitSize.width > 0 else { return 1.0 }
         let scaleFactor = max(1.0, backingScaleFactor)
-        let oneToOneWidthInPoints = CGFloat(decoded.image.width) / scaleFactor
+        let oneToOneWidthInPoints = imageSize.width / scaleFactor
         return max(1.0, oneToOneWidthInPoints / fitSize.width)
     }
 
@@ -350,6 +427,8 @@ final class ViewerViewModel {
         visionTask = nil
         folderScanTask?.cancel()
         folderScanTask = nil
+        renderEditTask?.cancel()
+        renderEditTask = nil
 
         isScanningFolder = true
         statusMessage = nil
@@ -387,6 +466,12 @@ final class ViewerViewModel {
                 self.folderReportsByID.removeAll()
                 self.folderSeverities.removeAll()
                 self.cullingFlags.removeAll()
+                self.savedEdits.removeAll()
+                self.currentRenderedEditedImage = nil
+                self.isEditing = false
+                self.isPeekingOriginal = false
+                self.isDraggingStraighten = false
+                self.draftEdit = .identity
                 self.sessionSummary = nil
                 self.filmstripFilter = .all
                 self.resetZoom(animated: false)
@@ -394,10 +479,12 @@ final class ViewerViewModel {
                 await self.cache.clear()
                 await self.analysisCache.clear()
                 let savedState = await self.cullingStore.loadState(for: result.folderURL)
+                let savedEditState = await self.editStore.loadState(for: result.folderURL)
                 guard !Task.isCancelled else { return }
 
                 let validIDs = Set(result.assets.map(\.id))
                 self.cullingFlags = savedState.flagsByAssetID.filter { validIDs.contains($0.key) && $0.value != .unflagged }
+                self.savedEdits = savedEditState.editsByAssetID.filter { validIDs.contains($0.key) && !$0.value.isIdentity }
 
                 guard !result.assets.isEmpty else {
                     self.statusMessage = "В папке «\(result.folderURL.lastPathComponent)» и её подпапках нет поддерживаемых фотографий."
@@ -443,16 +530,24 @@ final class ViewerViewModel {
             return
         }
 
+        if isEditing {
+            commitCurrentDraftWithoutRendering()
+        }
+
         selectedIndex = clamped
         resetZoom(animated: false)
         loadTask?.cancel()
         metadataTask?.cancel()
         histogramTask?.cancel()
         visionTask?.cancel()
+        renderEditTask?.cancel()
         currentMetadata = nil
         currentHistogramResult = nil
         currentVisionResult = nil
         currentCoachReport = nil
+        currentRenderedEditedImage = nil
+        isPeekingOriginal = false
+        isDraggingStraighten = false
         isLoadingHistogram = false
         isLoadingVision = false
 
@@ -477,7 +572,11 @@ final class ViewerViewModel {
                 guard !Task.isCancelled, self.selectedIndex == expectedIndex else { return }
                 self.currentDecoded = cached
                 self.isLoadingImage = false
-                self.startHistogramAnalysis(assetID: expectedID, image: cached.image, expectedIndex: expectedIndex)
+                if let edit = self.savedEdits[expectedID], !edit.isIdentity {
+                    self.renderSavedEditIfNeeded(for: expectedID, decoded: cached.image, edit: edit, expectedIndex: expectedIndex)
+                } else {
+                    self.startHistogramAnalysis(assetID: expectedID, image: cached.image, expectedIndex: expectedIndex)
+                }
                 self.startVisionAnalysis(assetID: expectedID, image: cached.image, expectedIndex: expectedIndex)
                 await self.cache.prefetch(around: expectedIndex, in: snapshotAssets, radius: 2)
                 return
@@ -489,7 +588,11 @@ final class ViewerViewModel {
             self.isLoadingImage = false
             if let decoded {
                 self.statusMessage = nil
-                self.startHistogramAnalysis(assetID: expectedID, image: decoded.image, expectedIndex: expectedIndex)
+                if let edit = self.savedEdits[expectedID], !edit.isIdentity {
+                    self.renderSavedEditIfNeeded(for: expectedID, decoded: decoded.image, edit: edit, expectedIndex: expectedIndex)
+                } else {
+                    self.startHistogramAnalysis(assetID: expectedID, image: decoded.image, expectedIndex: expectedIndex)
+                }
                 self.startVisionAnalysis(assetID: expectedID, image: decoded.image, expectedIndex: expectedIndex)
             } else {
                 self.statusMessage = "Не удалось декодировать «\(asset.displayName)»."
@@ -725,6 +828,7 @@ final class ViewerViewModel {
             assets.removeAll { trashedSet.contains($0.id) }
             for id in trashedSet {
                 cullingFlags.removeValue(forKey: id)
+                savedEdits.removeValue(forKey: id)
                 folderMetadataByID.removeValue(forKey: id)
                 folderReportsByID.removeValue(forKey: id)
                 folderSeverities.removeValue(forKey: id)
@@ -734,19 +838,29 @@ final class ViewerViewModel {
                 let idsToRemove = Array(trashedSet)
                 Task {
                     _ = try? await cullingStore.removeAssets(idsToRemove, in: folderURL)
+                    _ = try? await editStore.removeAssets(idsToRemove, in: folderURL)
                 }
+            }
+
+            if isEditing, let currentID = currentAsset?.id, trashedSet.contains(currentID) {
+                isEditing = false
+                isPeekingOriginal = false
+                draftEdit = .identity
             }
 
             refreshSessionSummary()
 
             if assets.isEmpty {
                 currentDecoded = nil
-                currentMetadata = nil
-                currentHistogramResult = nil
-                currentVisionResult = nil
-                currentCoachReport = nil
-                selectedIndex = 0
-                statusMessage = "Все фотографии из папки перемещены в Корзину."
+        currentRenderedEditedImage = nil
+        currentMetadata = nil
+        currentHistogramResult = nil
+        currentVisionResult = nil
+        currentCoachReport = nil
+        isEditing = false
+        isPeekingOriginal = false
+        selectedIndex = 0
+        statusMessage = "Все фотографии из папки перемещены в Корзину."
             } else {
                 let nextIndex = min(previousIndex, assets.count - 1)
                 select(index: nextIndex, forceReload: true)
@@ -981,7 +1095,305 @@ final class ViewerViewModel {
         )
     }
 
+    // MARK: - Non-Destructive Geometry Editing
+
+    func enterEditMode() {
+        guard currentAsset != nil, currentDecoded != nil else { return }
+        if isEditing { return }
+        resetZoom(animated: false)
+        draftEdit = currentSavedEdit ?? .identity
+        isPeekingOriginal = false
+        isDraggingStraighten = false
+        isEditing = true
+        if isCleanMode {
+            isCleanMode = false
+        }
+    }
+
+    func toggleEditMode() {
+        if isEditing {
+            exitEditMode(commit: true)
+        } else {
+            enterEditMode()
+        }
+    }
+
+    func exitEditMode(commit: Bool) {
+        guard isEditing else { return }
+        isDraggingStraighten = false
+        isPeekingOriginal = false
+
+        if !commit {
+            draftEdit = currentSavedEdit ?? .identity
+            isEditing = false
+            resetZoom(animated: false)
+            return
+        }
+
+        let committed = draftEdit
+        let previous = currentSavedEdit ?? .identity
+        isEditing = false
+        resetZoom(animated: false)
+
+        guard let asset = currentAsset, let decoded = currentDecoded else { return }
+
+        if committed == previous {
+            return
+        }
+
+        if committed.isIdentity {
+            savedEdits.removeValue(forKey: asset.id)
+            currentRenderedEditedImage = nil
+            startHistogramAnalysis(assetID: asset.id, image: decoded.image, expectedIndex: selectedIndex)
+            persistEdit(nil, for: asset.id)
+            showToast(icon: "arrow.uturn.backward", text: strings.editToastReset)
+        } else {
+            savedEdits[asset.id] = committed
+            persistEdit(committed, for: asset.id)
+            renderSavedEditIfNeeded(for: asset.id, decoded: decoded.image, edit: committed, expectedIndex: selectedIndex)
+            showToast(icon: "checkmark.circle.fill", text: strings.editToastSaved)
+        }
+    }
+
+    private func commitCurrentDraftWithoutRendering() {
+        guard let asset = currentAsset else {
+            isEditing = false
+            return
+        }
+        let committed = draftEdit
+        let previous = currentSavedEdit ?? .identity
+        isEditing = false
+        isDraggingStraighten = false
+        isPeekingOriginal = false
+        if committed == previous { return }
+        if committed.isIdentity {
+            savedEdits.removeValue(forKey: asset.id)
+            persistEdit(nil, for: asset.id)
+        } else {
+            savedEdits[asset.id] = committed
+            persistEdit(committed, for: asset.id)
+        }
+    }
+
+    private func persistEdit(_ params: PhotoEditParams?, for assetID: String) {
+        guard let folderURL else { return }
+        Task {
+            _ = try? await editStore.setEdit(params, for: assetID, in: folderURL)
+        }
+    }
+
+    private func renderSavedEditIfNeeded(
+        for assetID: String,
+        decoded: CGImage,
+        edit: PhotoEditParams,
+        expectedIndex: Int
+    ) {
+        renderEditTask?.cancel()
+        renderEditTask = Task { [weak self] in
+            let rendered = await Task.detached(priority: .userInitiated) {
+                ImageEditRenderer.render(cgImage: decoded, params: edit)
+            }.value
+            guard !Task.isCancelled,
+                  let self,
+                  self.selectedIndex == expectedIndex,
+                  self.currentAsset?.id == assetID else {
+                return
+            }
+            self.currentRenderedEditedImage = rendered
+            if let rendered {
+                self.recomputeHistogramForEditedImage(rendered, expectedIndex: expectedIndex, expectedAssetID: assetID)
+            }
+        }
+    }
+
+    private func recomputeHistogramForEditedImage(_ image: CGImage, expectedIndex: Int, expectedAssetID: String) {
+        histogramTask?.cancel()
+        isLoadingHistogram = true
+        histogramTask = Task { [weak self] in
+            let result = await Task.detached(priority: .utility) {
+                HistogramCalculator.calculate(from: image)
+            }.value
+            guard !Task.isCancelled,
+                  let self,
+                  self.selectedIndex == expectedIndex,
+                  self.currentAsset?.id == expectedAssetID else {
+                return
+            }
+            self.currentHistogramResult = result
+            self.isLoadingHistogram = false
+            self.recomputeCoachReport()
+        }
+    }
+
+    func applyAutoHorizonFromVision() {
+        guard let angle = autoVisionStraightenDegrees else { return }
+        let flipSign: Double = (draftEdit.flipHorizontal != draftEdit.flipVertical) ? -1.0 : 1.0
+        let correction = PhotoEditParams.clampAngle(-angle * flipSign)
+        draftEdit.straightenDegrees = (correction * 10.0).rounded() / 10.0
+        showToast(
+            icon: "level",
+            text: String(format: "%@ (%+.1f°)", strings.editToastAutoLeveled, draftEdit.straightenDegrees)
+        )
+    }
+
+    func openEditModeAndAutoStraighten() {
+        enterEditMode()
+        applyAutoHorizonFromVision()
+    }
+
+    func rotateDraftLeft90() {
+        draftEdit.rotateCounterClockwise()
+        draftEdit.cropRect = PhotoEditParams.fullFrameCrop
+        if draftEdit.aspectPreset != .free && draftEdit.aspectPreset != .original {
+            reapplyDraftAspectPreset()
+        }
+    }
+
+    func rotateDraftRight90() {
+        draftEdit.rotateClockwise()
+        draftEdit.cropRect = PhotoEditParams.fullFrameCrop
+        if draftEdit.aspectPreset != .free && draftEdit.aspectPreset != .original {
+            reapplyDraftAspectPreset()
+        }
+    }
+
+    func flipDraftHorizontal() {
+        draftEdit.flipHorizontal.toggle()
+    }
+
+    func flipDraftVertical() {
+        draftEdit.flipVertical.toggle()
+    }
+
+    func selectDraftAspectPreset(_ preset: CropAspectPreset) {
+        draftEdit.aspectPreset = preset
+        reapplyDraftAspectPreset()
+    }
+
+    private func reapplyDraftAspectPreset() {
+        guard let oriented = draftOrientedPixelSize else { return }
+        guard let aspect = EditGeometryMath.targetPixelAspect(
+            for: draftEdit.aspectPreset,
+            orientedWidth: oriented.width,
+            orientedHeight: oriented.height
+        ) else {
+            return
+        }
+        draftEdit.cropRect = EditGeometryMath.centeredCropRect(
+            orientedWidth: oriented.width,
+            orientedHeight: oriented.height,
+            targetPixelAspect: aspect
+        )
+    }
+
+    func swapDraftCropOrientation() {
+        guard let oriented = draftOrientedPixelSize else { return }
+        draftEdit.cropRect = EditGeometryMath.swapCropOrientation(
+            cropRect: draftEdit.cropRect,
+            orientedWidth: oriented.width,
+            orientedHeight: oriented.height
+        )
+    }
+
+    func draftLockedPixelAspect() -> Double? {
+        guard let oriented = draftOrientedPixelSize else { return nil }
+        guard draftEdit.aspectPreset != .free else { return nil }
+        let pxW = draftEdit.cropRect.width * oriented.width
+        let pxH = draftEdit.cropRect.height * oriented.height
+        guard pxW > 0, pxH > 0 else { return nil }
+        return pxW / pxH
+    }
+
+    func resetDraftEdit() {
+        draftEdit = .identity
+    }
+
+    func resetCurrentSavedEdit() {
+        guard let asset = currentAsset, let decoded = currentDecoded else { return }
+        if isEditing {
+            draftEdit = .identity
+            return
+        }
+        guard currentHasEdits else { return }
+        savedEdits.removeValue(forKey: asset.id)
+        currentRenderedEditedImage = nil
+        isPeekingOriginal = false
+        persistEdit(nil, for: asset.id)
+        startHistogramAnalysis(assetID: asset.id, image: decoded.image, expectedIndex: selectedIndex)
+        showToast(icon: "arrow.uturn.backward", text: strings.editToastReset)
+    }
+
+    func exportCurrentEditedCopy() {
+        guard let asset = currentAsset, let folderURL, !isExportingEdit else { return }
+        let paramsToExport = isEditing ? draftEdit : (currentSavedEdit ?? .identity)
+        if paramsToExport.isIdentity {
+            return
+        }
+
+        // Persist edits too if exporting directly from Edit Mode.
+        if isEditing {
+            savedEdits[asset.id] = paramsToExport
+            persistEdit(paramsToExport, for: asset.id)
+        }
+
+        isExportingEdit = true
+        Task {
+            do {
+                let outputURL = try await Task.detached(priority: .userInitiated) {
+                    try ImageEditRenderer.exportEditedCopy(
+                        asset: asset,
+                        params: paramsToExport,
+                        in: folderURL
+                    )
+                }.value
+                isExportingEdit = false
+                showToast(
+                    icon: "checkmark.circle.fill",
+                    text: "\(strings.editToastExported) \(outputURL.lastPathComponent)",
+                    revealURL: outputURL,
+                    durationSeconds: 5.0
+                )
+            } catch {
+                isExportingEdit = false
+                showToast(
+                    icon: "exclamationmark.triangle.fill",
+                    text: "\(strings.editToastExportFailed): \(error.localizedDescription)",
+                    isWarning: true,
+                    durationSeconds: 4.5
+                )
+            }
+        }
+    }
+
     func handleKeyEvent(_ event: NSEvent) -> Bool {
+        if isEditing {
+            switch event.keyCode {
+            case ViewerKeyCode.keyE, ViewerKeyCode.keyReturn:
+                exitEditMode(commit: true)
+                return true
+            case ViewerKeyCode.escape:
+                exitEditMode(commit: false)
+                return true
+            case ViewerKeyCode.keyBackslash:
+                isPeekingOriginal.toggle()
+                return true
+            case ViewerKeyCode.leftArrow:
+                selectPrevious()
+                return true
+            case ViewerKeyCode.rightArrow:
+                selectNext()
+                return true
+            case ViewerKeyCode.home:
+                selectFirst()
+                return true
+            case ViewerKeyCode.end:
+                selectLast()
+                return true
+            default:
+                return false
+            }
+        }
+
         switch event.keyCode {
         case ViewerKeyCode.leftArrow:
             selectPrevious()
@@ -1016,6 +1428,15 @@ final class ViewerViewModel {
         case ViewerKeyCode.keyV:
             toggleVisionOverlay()
             return true
+        case ViewerKeyCode.keyE:
+            enterEditMode()
+            return true
+        case ViewerKeyCode.keyBackslash:
+            if currentHasEdits {
+                isPeekingOriginal.toggle()
+                return true
+            }
+            return false
         case ViewerKeyCode.keyP:
             togglePickCurrent()
             return true
