@@ -8,9 +8,25 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
         histogram: HistogramData?,
         vision: VisionAnalysisResult?,
         profile: CameraProfile,
-        genre: SceneGenre
+        genre: SceneGenre,
+        skillLevel: CoachSkillLevel,
+        language: ResolvedLanguage
     ) -> PhotoCoachReport {
+        func t(_ ru: String, _ en: String) -> String {
+            language == .russian ? ru : en
+        }
+
+        func formatShutter(_ seconds: Double) -> String {
+            let base = PhotoMetadata(exposureTimeSeconds: seconds).formattedShutterSpeed ?? "—"
+            return language == .english ? base.replacingOccurrences(of: " с", with: " s") : base
+        }
+
+        func formatAperture(_ value: Double) -> String {
+            PhotoMetadata(fNumber: value).formattedAperture ?? "—"
+        }
+
         let effectiveGenre = Self.resolveEffectiveGenre(requested: genre, metadata: metadata, profile: profile)
+        let isBeginner = skillLevel == .beginner
 
         let hasAnyData = metadata.hasShootingMetadata || histogram != nil || vision != nil
         guard hasAnyData else {
@@ -19,7 +35,7 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                 overallSeverity: .good,
                 effectiveGenre: effectiveGenre,
                 safeShutterThresholdSeconds: nil,
-                summaryHeadline: "Нет данных для анализа",
+                summaryHeadline: t("Нет данных для анализа", "No data to analyze"),
                 hasMetadata: false
             )
         }
@@ -44,13 +60,13 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
         }
 
         let safeShutter = ExposureMath.snapShutterAtLeastAsFastAs(rawSafeShutter)
+        let safeShutterStr = formatShutter(safeShutter)
         var findings: [CoachFinding] = []
         var hasShutterShakeWarning = false
 
         // 1. Shutter speed & shake / motion risk
         if let shutter = metadata.exposureTimeSeconds, shutter > 0 {
-            let currentShutterStr = metadata.formattedShutterSpeed ?? "—"
-            let safeShutterStr = PhotoMetadata(exposureTimeSeconds: safeShutter).formattedShutterSpeed ?? "—"
+            let currentShutterStr = formatShutter(shutter)
             let eqFocalInt = Int(eqFocal.rounded())
 
             if shutter >= 1.0 && (metadata.iso ?? 100) <= 200 && (metadata.fNumber ?? 8.0) >= 8.0
@@ -60,15 +76,42 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                         id: "shutter.tripod",
                         category: .shutterShake,
                         severity: .tip,
-                        title: "Длинная выдержка — похоже на штатив",
-                        explanation: "Выдержка \(currentShutterStr) при низком ISO и закрытой диафрагме отлична для съёмки со штатива (вода, ночной город, светографика).",
-                        recommendation: "Если кадр снимался с рук, обязательно укоротите выдержку минимум до \(safeShutterStr) — иначе неизбежен смаз."
+                        title: t("Длинная выдержка — похоже на штатив", "Long exposure — looks like a tripod shot"),
+                        explanation: isBeginner
+                            ? t(
+                                "Затвор был открыт \(currentShutterStr) при низком ISO — так обычно снимают со штатива (вода, ночной город, звёзды).",
+                                "The shutter stayed open for \(currentShutterStr) at low ISO — typical for tripod shots (waterfalls, night city, stars)."
+                            )
+                            : t(
+                                "Выдержка \(currentShutterStr) при низком ISO и закрытой диафрагме отлична для съёмки со штатива.",
+                                "Exposure \(currentShutterStr) at low ISO and stopped-down aperture suits tripod shooting."
+                            ),
+                        recommendation: isBeginner
+                            ? t(
+                                "Если снимали с рук, в следующий раз ставьте быстрее \(safeShutterStr) — иначе кадр размоется.",
+                                "If shooting handheld next time, use a shutter faster than \(safeShutterStr) to avoid blur."
+                            )
+                            : t(
+                                "С рук укоротите выдержку минимум до \(safeShutterStr).",
+                                "Handheld, shorten shutter speed to at least \(safeShutterStr)."
+                            ),
+                        cameraRecipe: isBeginner ? t(
+                            "Для штатива отключите стабилизатор на объективе/камере и включите таймер 2 с, чтобы не трясти кнопку спуска.",
+                            "On a tripod, turn off image stabilization and use a 2-second self-timer to avoid shutter press shake."
+                        ) : nil,
+                        miniLesson: isBeginner ? t(
+                            "Длинная выдержка собирает много света и размывает движение (например, превращает воду в «шёлк»), поэтому камера должна стоять абсолютно неподвижно.",
+                            "A long exposure gathers more light and blurs motion (turning water silky), so the camera must stay completely still."
+                        ) : nil
                     )
                 )
             } else if shutter > safeShutter * 1.15 {
                 hasShutterShakeWarning = true
                 let stopsSlow = log2(shutter / safeShutter)
+                let speedFactor = shutter / safeShutter
+                let factorText = String(format: "%.1f", speedFactor)
                 let severity: FindingSeverity = stopsSlow >= 1.5 ? .critical : .warning
+                let primaryWasSharp = vision?.primarySubject?.sharpnessLevel == .sharp
 
                 let suggested: ExposureSetting?
                 if let f = metadata.fNumber, let iso = metadata.iso {
@@ -83,21 +126,133 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                     suggested = nil
                 }
 
-                let stabNote: String
-                if profile.hasStabilization && (effectiveGenre == .portrait || effectiveGenre == .motion) {
-                    stabNote = " Стабилизатор гасит дрожание рук, но не замораживает движение объекта."
+                let targetPos = 0.62
+                let currentPos = min(0.56, max(0.06, targetPos - (stopsSlow * 0.22)))
+                let gauge = CoachGauge(
+                    leftLabel: t("Медленно (смаз)", "Slow (blur)"),
+                    rightLabel: t("Быстро (резко)", "Fast (sharp)"),
+                    currentLabel: currentShutterStr,
+                    targetLabel: safeShutterStr,
+                    currentPosition: currentPos,
+                    targetPosition: targetPos,
+                    direction: .higherIsBetter
+                )
+
+                let stabNote = profile.hasStabilization && (effectiveGenre == .portrait || effectiveGenre == .motion)
+                    ? t(" Стабилизатор гасит дрожание рук, но не замораживает движение объекта.", " Stabilization reduces hand shake, but does not freeze subject motion.")
+                    : ""
+
+                let title: String
+                if primaryWasSharp && isBeginner {
+                    title = t("Кадр резкий, но риск смаза был высоким", "Shot stayed sharp, but shake risk was high")
+                } else if isBeginner {
+                    if eqFocalInt >= 100 {
+                        title = severity == .critical
+                            ? t("Большой риск смаза на сильном зуме", "High blur risk at strong zoom")
+                            : t("Кадр легко смазать на сильном зуме", "Easy to blur at strong zoom")
+                    } else if effectiveGenre == .motion {
+                        title = t("Выдержка медленная для движения", "Shutter is too slow for motion")
+                    } else {
+                        title = severity == .critical
+                            ? t("Большой риск смазать кадр", "High risk of motion blur")
+                            : t("Затвор был открыт слишком долго", "Shutter stayed open too long")
+                    }
                 } else {
-                    stabNote = ""
+                    title = severity == .critical
+                        ? t("Высокий риск смаза", "High shake risk")
+                        : t("Длинная выдержка для этого сюжета", "Slow shutter speed for this genre")
                 }
 
-                let title = severity == .critical ? "Высокий риск смаза" : "Длинная выдержка для этого сюжета"
-                let explanation = "Выдержка \(currentShutterStr) на экв. \(eqFocalInt) мм длиннее безопасного порога \(safeShutterStr) примерно на \(String(format: "%.1f", stopsSlow)) стопа.\(stabNote)"
-                let recommendation: String
-                if let suggested {
-                    recommendation = "Поставьте более короткую выдержку с той же яркостью: \(suggested.formattedSummary)."
+                let explanation: String
+                if isBeginner {
+                    let zoomPhrase: String
+                    if eqFocalInt >= 100 {
+                        zoomPhrase = t(
+                            "Вы сильно приблизили сцену (\(eqFocalInt) мм, как в бинокль) — при этом заметно малейшее дрожание рук.",
+                            "You zoomed in tightly (\(eqFocalInt) mm, like binoculars) — even tiny hand tremor shows up."
+                        )
+                    } else {
+                        zoomPhrase = t(
+                            "На \(eqFocalInt) мм камера чувствительна к дрожанию рук и движению людей.",
+                            "At \(eqFocalInt) mm, the camera picks up hand shake and small movements."
+                        )
+                    }
+                    let sharpAck = primaryWasSharp
+                        ? t(" На этом фото вы удержали камеру, но в серии легко получить брак.", " You held steady here, though similar shots often turn out soft.")
+                        : ""
+                    explanation = "\(zoomPhrase) \(t("Выдержка \(currentShutterStr) в \(factorText)× медленнее безопасной (\(safeShutterStr)).", "Shutter \(currentShutterStr) is \(factorText)× slower than safe (\(safeShutterStr))."))\(stabNote)\(sharpAck)"
                 } else {
-                    recommendation = "Укоротите выдержку до \(safeShutterStr) или короче, компенсировав свет открытием диафрагмы или ростом ISO."
+                    explanation = t(
+                        "Выдержка \(currentShutterStr) на экв. \(eqFocalInt) мм длиннее безопасного порога \(safeShutterStr) примерно на \(String(format: "%.1f", stopsSlow)) стопа.\(stabNote)",
+                        "Shutter \(currentShutterStr) at \(eqFocalInt) mm eq. is ~\(String(format: "%.1f", stopsSlow)) stops slower than safe threshold \(safeShutterStr).\(stabNote)"
+                    )
                 }
+
+                let recommendation: String
+                var changes: [ExposureChangeRow] = []
+                if let suggested, let curF = metadata.fNumber, let curISO = metadata.iso {
+                    let sugShutterStr = formatShutter(suggested.shutterSeconds)
+                    let sugFStr = formatAperture(suggested.fNumber)
+                    let curFStr = formatAperture(curF)
+                    let sugFactor = String(format: "%.1f", shutter / suggested.shutterSeconds)
+
+                    if isBeginner {
+                        recommendation = t(
+                            "Поставьте выдержку быстрее, чтобы убрать смаз — яркость фото останется такой же.",
+                            "Use a faster shutter to prevent blur — brightness will stay the same."
+                        )
+                        changes = [
+                            ExposureChangeRow(
+                                id: "shutter",
+                                parameter: t("Выдержка", "Shutter"),
+                                currentValue: currentShutterStr,
+                                suggestedValue: sugShutterStr,
+                                reason: t("в \(sugFactor)× быстрее — убирает смаз", "\(sugFactor)× faster — avoids blur"),
+                                didChange: true
+                            ),
+                            ExposureChangeRow(
+                                id: "aperture",
+                                parameter: t("Диафрагма", "Aperture"),
+                                currentValue: curFStr,
+                                suggestedValue: sugFStr,
+                                reason: abs(suggested.fNumber - curF) > 0.1
+                                    ? t("шире — впускает больше света", "wider — lets in more light")
+                                    : t("без изменений", "unchanged"),
+                                didChange: abs(suggested.fNumber - curF) > 0.1
+                            ),
+                            ExposureChangeRow(
+                                id: "iso",
+                                parameter: "ISO",
+                                currentValue: "\(curISO)",
+                                suggestedValue: "\(suggested.iso)",
+                                reason: suggested.iso > curISO
+                                    ? t("выше, чтобы кадр не стал темнее", "higher to keep brightness")
+                                    : t("без изменений", "unchanged"),
+                                didChange: suggested.iso != curISO
+                            )
+                        ]
+                    } else {
+                        recommendation = t(
+                            "Эквивалентная пара: \(sugShutterStr) · \(sugFStr) · ISO \(suggested.iso).",
+                            "Equivalent setting: \(sugShutterStr) · \(sugFStr) · ISO \(suggested.iso)."
+                        )
+                    }
+                } else {
+                    recommendation = t(
+                        "Укоротите выдержку до \(safeShutterStr) или быстрее, компенсировав свет диафрагмой или ISO.",
+                        "Shorten shutter speed to \(safeShutterStr) or faster, compensating with aperture or ISO."
+                    )
+                }
+
+                let recipe = isBeginner ? t(
+                    "Включите режим S (или Tv), поставьте выдержку \(safeShutterStr) и оставьте Авто-ISO — камера сама подберёт яркость. Проверьте, включён ли стабилизатор.",
+                    "Switch to S (or Tv) mode, dial in \(safeShutterStr), and keep Auto-ISO on so brightness stays balanced. Make sure stabilization is enabled."
+                ) : nil
+
+                let lesson = isBeginner ? t(
+                    "В дробях большее число внизу означает более короткий миг: \(safeShutterStr) быстрее, чем \(currentShutterStr). На большом зуме картинка дрожит сильнее — как в бинокль без упора. Лучше немного поднять ISO, чем получить смазанный кадр.",
+                    "A larger bottom number in a fraction means a briefer moment: \(safeShutterStr) is faster than \(currentShutterStr). Strong zoom magnifies hand shake just like binoculars. Raising ISO slightly is far better than a blurry photo."
+                ) : nil
 
                 findings.append(
                     CoachFinding(
@@ -107,7 +262,11 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                         title: title,
                         explanation: explanation,
                         recommendation: recommendation,
-                        suggestedExposure: suggested
+                        suggestedExposure: suggested,
+                        exposureChanges: changes,
+                        cameraRecipe: recipe,
+                        miniLesson: lesson,
+                        gauge: gauge
                     )
                 )
             }
@@ -116,6 +275,17 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
         // 2. High ISO & suboptimal exposure pair
         if let iso = metadata.iso, iso > profile.comfortableISOCeiling, !hasShutterShakeWarning {
             let ceiling = profile.comfortableISOCeiling
+            let stopsAbove = log2(Double(iso) / Double(max(100, ceiling)))
+            let isoGauge = CoachGauge(
+                leftLabel: t("Чисто (низкое ISO)", "Clean (low ISO)"),
+                rightLabel: t("Шум (высокое ISO)", "Noisy (high ISO)"),
+                currentLabel: "ISO \(iso)",
+                targetLabel: "≤ \(ceiling)",
+                currentPosition: min(0.95, max(0.50, 0.45 + stopsAbove * 0.25)),
+                targetPosition: 0.45,
+                direction: .lowerIsBetter
+            )
+
             if let shutter = metadata.exposureTimeSeconds, let f = metadata.fNumber,
                let better = ExposureMath.suggestLowerISO(
                    currentShutter: shutter,
@@ -126,23 +296,82 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                    allowOpeningStoppedDownAperture: effectiveGenre != .staticScene
                ) {
                 let severity: FindingSeverity = iso >= ceiling * 2 ? .warning : .tip
-                let curShutter = metadata.formattedShutterSpeed ?? "—"
-                let curAperture = metadata.formattedAperture ?? "—"
-                let reasons: [String] = [
-                    better.shutterSeconds > shutter * 1.15 ? "выдержка \(curShutter) была избыточно короткой" : nil,
-                    better.fNumber < f - 0.15 ? "диафрагма \(curAperture) была заметно прикрыта" : nil
-                ].compactMap { $0 }
-                let reasonText = reasons.isEmpty ? "был запас экспозиции" : reasons.joined(separator: " и ")
+                let curShutterStr = formatShutter(shutter)
+                let curFStr = formatAperture(f)
+                let sugShutterStr = formatShutter(better.shutterSeconds)
+                let sugFStr = formatAperture(better.fNumber)
+
+                var changes: [ExposureChangeRow] = []
+                if isBeginner {
+                    changes = [
+                        ExposureChangeRow(
+                            id: "shutter",
+                            parameter: t("Выдержка", "Shutter"),
+                            currentValue: curShutterStr,
+                            suggestedValue: sugShutterStr,
+                            reason: better.shutterSeconds > shutter * 1.15
+                                ? t("чуть дольше — поймает больше света", "slightly slower — gathers more light")
+                                : t("без изменений", "unchanged"),
+                            didChange: better.shutterSeconds > shutter * 1.15
+                        ),
+                        ExposureChangeRow(
+                            id: "aperture",
+                            parameter: t("Диафрагма", "Aperture"),
+                            currentValue: curFStr,
+                            suggestedValue: sugFStr,
+                            reason: better.fNumber < f - 0.15
+                                ? t("шире — впускает больше света", "wider — lets in more light")
+                                : t("без изменений", "unchanged"),
+                            didChange: better.fNumber < f - 0.15
+                        ),
+                        ExposureChangeRow(
+                            id: "iso",
+                            parameter: "ISO",
+                            currentValue: "\(iso)",
+                            suggestedValue: "\(better.iso)",
+                            reason: t("ниже — меньше зерна и шума", "lower — cleaner, less noise"),
+                            didChange: true
+                        )
+                    ]
+                }
 
                 findings.append(
                     CoachFinding(
                         id: "iso.suboptimal",
                         category: .isoNoise,
                         severity: severity,
-                        title: "Можно было снизить ISO и шум",
-                        explanation: "ISO \(iso) превышает ваш комфортный потолок (\(ceiling)), хотя \(reasonText).",
-                        recommendation: "Тот же кадр по яркости можно было снять чище: \(better.formattedSummary).",
-                        suggestedExposure: better
+                        title: isBeginner
+                            ? t("Можно было снять с меньшим шумом", "Could have been cleaner (less noise)")
+                            : t("Можно было снизить ISO и шум", "ISO could be lowered"),
+                        explanation: isBeginner
+                            ? t(
+                                "Камера подняла ISO до \(iso) (выше вашего комфортного уровня \(ceiling)), хотя выдержка была слишком быстрой или объектив мог впустить больше света.",
+                                "The camera raised ISO to \(iso) (above your \(ceiling) comfort limit), even though shutter speed was faster than needed or the aperture could open wider."
+                            )
+                            : t(
+                                "ISO \(iso) превышает рабочий порог \(ceiling) при наличии запаса по выдержке или диафрагме.",
+                                "ISO \(iso) exceeds \(ceiling) threshold despite spare shutter/aperture headroom."
+                            ),
+                        recommendation: isBeginner
+                            ? t(
+                                "Уменьшите скорость затвора или откройте диафрагму — тогда ISO снизится само без потери яркости.",
+                                "Use a slightly slower shutter or wider aperture so ISO drops automatically without darkening the photo."
+                            )
+                            : t(
+                                "Эквивалентная пара: \(sugShutterStr) · \(sugFStr) · ISO \(better.iso).",
+                                "Equivalent setting: \(sugShutterStr) · \(sugFStr) · ISO \(better.iso)."
+                            ),
+                        suggestedExposure: better,
+                        exposureChanges: changes,
+                        cameraRecipe: isBeginner ? t(
+                            "В меню Авто-ISO задайте минимальную выдержку около \(safeShutterStr) — тогда камера не будет зря задирать ISO на ярком свету.",
+                            "Set Auto-ISO minimum shutter speed around \(safeShutterStr) so the camera doesn't push ISO higher than needed."
+                        ) : nil,
+                        miniLesson: isBeginner ? t(
+                            "ISO — это усиление сигнала матрицы, как громкость на радио: чем оно выше, тем больше «шума» (мелкого зерна) в тенях. Сначала всегда выгодно дать больше настоящего света (выдержка/диафрагма).",
+                            "ISO amplifies the sensor signal like volume on a radio: higher ISO adds grain/noise. It's always cleaner to gather more real light first via shutter speed or aperture."
+                        ) : nil,
+                        gauge: isoGauge
                     )
                 )
             } else if let shutter = metadata.exposureTimeSeconds,
@@ -159,15 +388,46 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                 if targetISO < iso {
                     let better = ExposureSetting(shutterSeconds: shutter, fNumber: targetF, iso: targetISO)
                     let severity: FindingSeverity = iso >= ceiling * 2 ? .warning : .tip
+                    let curFStr = formatAperture(f)
+                    let sugFStr = formatAperture(targetF)
+                    let shutterStr = formatShutter(shutter)
+                    let changes: [ExposureChangeRow] = isBeginner ? [
+                        ExposureChangeRow(id: "shutter", parameter: t("Выдержка", "Shutter"), currentValue: shutterStr, suggestedValue: shutterStr, reason: t("без изменений", "unchanged"), didChange: false),
+                        ExposureChangeRow(id: "aperture", parameter: t("Диафрагма", "Aperture"), currentValue: curFStr, suggestedValue: sugFStr, reason: t("шире — больше света", "wider — more light"), didChange: true),
+                        ExposureChangeRow(id: "iso", parameter: "ISO", currentValue: "\(iso)", suggestedValue: "\(targetISO)", reason: t("ниже — меньше шума", "lower — less noise"), didChange: true)
+                    ] : []
                     findings.append(
                         CoachFinding(
                             id: "iso.aperture_headroom",
                             category: .isoNoise,
                             severity: severity,
-                            title: "Запас светосилы объектива",
-                            explanation: "ISO \(iso) выше вашего рабочего порога (\(ceiling)), при этом объектив позволяет открыть диафрагму шире, чем \(metadata.formattedAperture ?? "—").",
-                            recommendation: "Если не нужна большая глубина резкости, откройте диафрагму: \(better.formattedSummary).",
-                            suggestedExposure: better
+                            title: isBeginner
+                                ? t("Объектив может впустить больше света", "Your lens can let in more light")
+                                : t("Запас светосилы объектива", "Aperture headroom available"),
+                            explanation: t(
+                                "ISO \(iso) выше вашего рабочего порога (\(ceiling)), при этом объектив позволяет открыть диафрагму шире, чем \(curFStr).",
+                                "ISO \(iso) is above your comfort limit (\(ceiling)), while your lens can open wider than \(curFStr)."
+                            ),
+                            recommendation: isBeginner
+                                ? t(
+                                    "Если не нужна резкость от края до края, откройте диафрагму до \(sugFStr).",
+                                    "If you don't need deep front-to-back sharpness, open the aperture to \(sugFStr)."
+                                )
+                                : t(
+                                    "Откройте диафрагму: \(shutterStr) · \(sugFStr) · ISO \(targetISO).",
+                                    "Open aperture: \(shutterStr) · \(sugFStr) · ISO \(targetISO)."
+                                ),
+                            suggestedExposure: better,
+                            exposureChanges: changes,
+                            cameraRecipe: isBeginner ? t(
+                                "Переключитесь в режим A (или Av) и покрутите колесо в сторону меньшего числа f/ (\(sugFStr)).",
+                                "Switch to A (or Av) mode and turn the dial toward the smaller f-number (\(sugFStr))."
+                            ) : nil,
+                            miniLesson: isBeginner ? t(
+                                "Чем меньше число после f/ (например, f/2 вместо f/5.6), тем шире «зрачок» объектива — он пропускает больше света, фон сильнее размывается, а ISO снижается.",
+                                "A smaller f-number (like f/2 instead of f/5.6) means a wider lens opening — more light enters, backgrounds blur softly, and ISO drops."
+                            ) : nil,
+                            gauge: isoGauge
                         )
                     )
                 }
@@ -177,9 +437,27 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                         id: "iso.justified",
                         category: .isoNoise,
                         severity: .tip,
-                        title: "Высокое ISO оправдано светом",
-                        explanation: "ISO \(iso) выше порога \(ceiling), но запаса по выдержке и диафрагме для этого сюжета практически не было.",
-                        recommendation: "Всё сделано верно: резкий кадр с небольшим шумом всегда лучше смазанного «чистого» снимка."
+                        title: isBeginner
+                            ? t("Высокое ISO здесь оправдано", "High ISO was justified here")
+                            : t("Высокое ISO оправдано светом", "High ISO justified by low light"),
+                        explanation: isBeginner
+                            ? t(
+                                "Света было мало, а запаса по выдержке и диафрагме уже не осталось — поэтому ISO \(iso) было правильным выбором.",
+                                "Light was low and shutter/aperture were already at their limits, so ISO \(iso) was the right call."
+                            )
+                            : t(
+                                "ISO \(iso) выше порога \(ceiling), но запаса по выдержке и диафрагме не было.",
+                                "ISO \(iso) exceeds \(ceiling), with no remaining shutter or aperture margin."
+                            ),
+                        recommendation: t(
+                            "Всё сделано верно: резкий кадр с небольшим шумом всегда лучше смазанного «чистого» снимка.",
+                            "Good call: a sharp photo with a little grain is always better than a blurry clean photo."
+                        ),
+                        miniLesson: isBeginner ? t(
+                            "Цифровое зерно (шум) легко сгладить при обработке, а вот смаз от медленной выдержки исправить почти невозможно.",
+                            "Digital noise is easy to soften later in editing, whereas motion blur from a slow shutter can rarely be fixed."
+                        ) : nil,
+                        gauge: isoGauge
                     )
                 )
             }
@@ -187,7 +465,7 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
 
         // 3. Aperture: diffraction vs ultra-shallow DOF
         if let f = metadata.fNumber {
-            let fStr = metadata.formattedAperture ?? "—"
+            let fStr = formatAperture(f)
             if f >= 16.0 {
                 let isoAboveCeiling = (metadata.iso ?? 100) > profile.comfortableISOCeiling
                 let severity: FindingSeverity = (f >= 18.0 || isoAboveCeiling) ? .warning : .tip
@@ -196,9 +474,30 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                         id: "aperture.diffraction",
                         category: .apertureDOF,
                         severity: severity,
-                        title: "Дифракция на \(fStr)",
-                        explanation: "На очень закрытых диафрагмах (f/16–f/22) общая микрорезкость начинает снижаться из-за дифракции, а камере приходится удлинять выдержку или задирать ISO.",
-                        recommendation: "Для пейзажа и архитектуры оптимальный баланс резкости и глубины обычно находится на f/8–f/11."
+                        title: isBeginner
+                            ? t("Слишком узкая диафрагма (\(fStr))", "Very narrow aperture (\(fStr))")
+                            : t("Дифракция на \(fStr)", "Diffraction at \(fStr)"),
+                        explanation: isBeginner
+                            ? t(
+                                "На \(fStr) отверстие в объективе совсем крошечное — картинка слегка теряет чёткость, а света проходит мало.",
+                                "At \(fStr), the lens opening is tiny — fine detail softens slightly and very little light gets in."
+                            )
+                            : t(
+                                "На \(fStr) микрорезкость падает из-за дифракции, а камере приходится удлинять выдержку или задирать ISO.",
+                                "At \(fStr), micro-sharpness softens from diffraction and forces slower shutter or higher ISO."
+                            ),
+                        recommendation: t(
+                            "Для пейзажа и архитектуры обычно лучше всего подходит f/8–f/11.",
+                            "For landscapes and architecture, f/8–f/11 usually gives the sharpest overall results."
+                        ),
+                        cameraRecipe: isBeginner ? t(
+                            "В режиме A (Av) поставьте f/8 — и весь пейзаж будет резким, и шума станет меньше.",
+                            "In A (Av) mode, try f/8 — the whole scene stays sharp while letting in more light."
+                        ) : nil,
+                        miniLesson: isBeginner ? t(
+                            "Это явление называют дифракцией: проходя через очень узкую дырочку, свет слегка рассеивается и мелкие детали (листья, трава, кирпичи) становятся мягче.",
+                            "This is called diffraction: light passing through a pinhole scatters slightly, softening fine textures like leaves, grass, and brickwork."
+                        ) : nil
                     )
                 )
             } else if f <= 1.8 {
@@ -209,9 +508,26 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                             id: "aperture.shallow_dof",
                             category: .apertureDOF,
                             severity: .tip,
-                            title: "Очень тонкая ГРИП на \(fStr)",
-                            explanation: "На сверхсветосильной диафрагме в зоне резкости помещается всего пара сантиметров — легко промахнуться мимо глаз или потерять резкость на втором человеке.",
-                            recommendation: "Проверьте фокус на 100% (клавиша Z или F). Для парных или репортажных портретов надёжнее f/2.2–f/2.8."
+                            title: isBeginner
+                                ? t("Очень узкая зона резкости (\(fStr))", "Razor-thin focus zone (\(fStr))")
+                                : t("Очень тонкая ГРИП на \(fStr)", "Very shallow DOF at \(fStr)"),
+                            explanation: isBeginner
+                                ? t(
+                                    "На \(fStr) фон красиво размывается, но в фокусе помещается всего пара сантиметров — легко слегка промахнуться мимо глаз.",
+                                    "At \(fStr), backgrounds melt nicely, but only an inch or two stays sharp — it's easy to miss the eyes."
+                                )
+                                : t(
+                                    "На \(fStr) глубина резкости минимальна — высок риск промаха мимо глаз или второго человека.",
+                                    "Depth of field at \(fStr) is minimal — easy to miss eyes or a second subject."
+                                ),
+                            recommendation: t(
+                                "Проверьте фокус на 100% (клавиша Z или F). Для двух людей надёжнее f/2.2–f/2.8.",
+                                "Check focus at 100% (Z or F). For couples or groups, f/2.2–f/2.8 is much safer."
+                            ),
+                            miniLesson: isBeginner ? t(
+                                "Чем меньше число f/, тем сильнее размытие фона и тоньше «слой» резкости. На групповом фото на f/1.4 ближний человек может быть чётким, а сосед — уже чуть размыт.",
+                                "Smaller f-numbers create more blur and a thinner sharp slice. On f/1.4, one person may be sharp while someone slightly behind is already soft."
+                            ) : nil
                         )
                     )
                 }
@@ -228,18 +544,66 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                 let recommendation: String
                 if evBias > 0.15 {
                     let evStr = metadata.formattedExposureBias ?? ""
-                    recommendation = "Убрав положительную коррекцию (\(evStr)) в 0 или -0.3…-0.7 EV, вы сохранили бы детали в светах. Нажмите J, чтобы увидеть «зебру»."
+                    recommendation = isBeginner
+                        ? t(
+                            "Вы добавили яркость (\(evStr)), поэтому света засветились. Уберите её в 0 или -0.3…-0.7 EV. Нажмите J для проверки.",
+                            "Positive brightness adjustment (\(evStr)) pushed highlights too far. Return to 0 or -0.3…-0.7 EV. Press J to inspect."
+                        )
+                        : t(
+                            "Убрав положительную коррекцию (\(evStr)) в 0 или -0.3…-0.7 EV, вы сохранили бы детали в светах. Нажмите J.",
+                            "Dialing back \(evStr) to 0 or -0.3…-0.7 EV would preserve highlights. Press J."
+                        )
                 } else {
-                    recommendation = "В подобном свете лучше увести экспокоррекцию в -0.3…-0.7 EV (или использовать замер по светам). Нажмите J, чтобы увидеть пересветы на фото."
+                    recommendation = isBeginner
+                        ? t(
+                            "В ярком свете сделайте кадр чуть темнее (-0.3…-0.7 EV). Нажмите J, чтобы увидеть красную «зебру» пересветов.",
+                            "In bright light, dial exposure slightly darker (-0.3…-0.7 EV). Press J to see red clipping zebra."
+                        )
+                        : t(
+                            "Уведите экспокоррекцию в -0.3…-0.7 EV или включите замер по светам. Нажмите J для «зебры».",
+                            "Use -0.3…-0.7 EV or highlight-weighted metering. Press J for zebra."
+                        )
                 }
+
+                let gauge = CoachGauge(
+                    leftLabel: t("Детали целы", "Safe"),
+                    rightLabel: t("Выжженный белый", "Blown white"),
+                    currentLabel: hiStr,
+                    targetLabel: "< 1.2%",
+                    currentPosition: min(0.96, max(0.36, 0.30 + (hiPct / 8.0) * 0.65)),
+                    targetPosition: 0.30,
+                    direction: .lowerIsBetter
+                )
+
                 findings.append(
                     CoachFinding(
                         id: "histogram.highlights",
                         category: .highlightClipping,
                         severity: severity,
-                        title: severity == .critical ? "Сильные пересветы (\(hiStr))" : "Заметные пересветы (\(hiStr))",
-                        explanation: "Часть светлых участков ушла в чистый белый — восстановить фактуру в этих зонах сложно или невозможно (особенно в JPEG).",
-                        recommendation: recommendation
+                        title: isBeginner
+                            ? t("Засвечены белые участки (\(hiStr))", "Bright areas are blown out (\(hiStr))")
+                            : (severity == .critical
+                                ? t("Сильные пересветы (\(hiStr))", "Severe highlight clipping (\(hiStr))")
+                                : t("Заметные пересветы (\(hiStr))", "Noticeable highlight clipping (\(hiStr))")),
+                        explanation: isBeginner
+                            ? t(
+                                "Небо, лицо или блики ушли в чистый белый — там больше нет фактуры, и её не вернуть при обработке.",
+                                "Sky, skin, or bright reflections hit pure white — texture there is lost and can't be recovered in editing."
+                            )
+                            : t(
+                                "Часть светов ушла в клиппинг (чистый белый) — восстановление деталей ограничено, особенно в JPEG.",
+                                "Part of the highlights clipped to pure white — recovery is limited, especially in JPEG."
+                            ),
+                        recommendation: recommendation,
+                        cameraRecipe: isBeginner ? t(
+                            "Покрутите колесо «+/-» (экспокоррекция) чуть в минус (-0.5) и снимите дубль — осветлить тени потом намного проще.",
+                            "Turn the +/- exposure compensation dial slightly negative (-0.5) and reshoot — brightening shadows later is much easier."
+                        ) : nil,
+                        miniLesson: isBeginner ? t(
+                            "В цифровой фотографии пересвет — потеря информации: пиксель просто записался как «максимально белый». Поэтому безопаснее снять чуть темнее, чем пересветить.",
+                            "In digital photography, blown highlights mean lost data: pixels max out at pure white. Shooting slightly darker is much safer than overexposing."
+                        ) : nil,
+                        gauge: gauge
                     )
                 )
             }
@@ -253,18 +617,54 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                 let recommendation: String
                 if evBias < -0.15 && hiPct < 0.2 {
                     let evStr = metadata.formattedExposureBias ?? ""
-                    recommendation = "При \(evStr) в светах ещё остался запас — можно было вернуть коррекцию ближе к 0 EV. Нажмите J для просмотра синей «зебры»."
+                    recommendation = t(
+                        "При \(evStr) в светах ещё остался запас — можно было вернуть коррекцию ближе к 0 EV. Нажмите J для проверки синей «зебры».",
+                        "At \(evStr) highlights still had headroom — you could move exposure closer to 0 EV. Press J for blue zebra."
+                    )
                 } else {
-                    recommendation = "Если это не задуманный силуэт, попробуйте +0.3…+0.7 EV (при этом следите за пересветами). Нажмите J для проверки теней."
+                    recommendation = t(
+                        "Если это не задуманный силуэт, попробуйте +0.3…+0.7 EV (при этом следите за пересветами). Нажмите J для проверки теней.",
+                        "Unless this is an intentional silhouette, try +0.3…+0.7 EV (watch highlights). Press J to check shadows."
+                    )
                 }
+
+                let gauge = CoachGauge(
+                    leftLabel: t("Детали целы", "Safe"),
+                    rightLabel: t("Глубокий чёрный", "Crushed black"),
+                    currentLabel: shStr,
+                    targetLabel: "< 6%",
+                    currentPosition: min(0.96, max(0.40, 0.35 + (shPct / 25.0) * 0.60)),
+                    targetPosition: 0.35,
+                    direction: .lowerIsBetter
+                )
+
                 findings.append(
                     CoachFinding(
                         id: "histogram.shadows",
                         category: .shadowClipping,
                         severity: severity,
-                        title: "Провалы в тенях (\(shStr))",
-                        explanation: "Значительная часть кадра потеряла детали в тёмных участках и ушла в почти чистый чёрный.",
-                        recommendation: recommendation
+                        title: isBeginner
+                            ? t("Слишком тёмные тени (\(shStr))", "Very dark shadows (\(shStr))")
+                            : t("Провалы в тенях (\(shStr))", "Crushed shadows (\(shStr))"),
+                        explanation: isBeginner
+                            ? t(
+                                "Большой участок кадра стал почти чёрным — детали в одежде, волосах или тёмном фоне потерялись.",
+                                "A large area fell to near black — detail in dark clothing, hair, or background is lost."
+                            )
+                            : t(
+                                "Значительная часть кадра потеряла детали в тёмных участках и ушла в почти чистый чёрный.",
+                                "A substantial portion of the frame lost shadow detail into near-black clipping."
+                            ),
+                        recommendation: recommendation,
+                        cameraRecipe: isBeginner ? t(
+                            "Если передний план слишком тёмный, сдвиньте колесо «+/-» на +0.5 EV или поверните объект чуть к свету.",
+                            "If the subject is too dark, turn +/- compensation to +0.5 EV or turn the subject slightly toward light."
+                        ) : nil,
+                        miniLesson: isBeginner ? t(
+                            "Иногда тёмные тени — отличный художественный приём (силуэт на закате, мрачный портрет). Совет важен только если объект должен быть хорошо виден.",
+                            "Deep shadows can be a great creative choice (sunset silhouettes, moody portraits). Only fix them if you want detail visible there."
+                        ) : nil,
+                        gauge: gauge
                     )
                 )
             } else if histogram.meanLuminance < 0.18 && hiPct < 0.1 {
@@ -274,9 +674,24 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                         id: "exposure.underexposed",
                         category: .exposureBalance,
                         severity: severity,
-                        title: "Кадр заметно недоэкспонирован",
-                        explanation: "Общая яркость низкая, а в светах есть полный запас. Часто так бывает, когда матричный замер ориентируется на яркое небо или снег.",
-                        recommendation: "В таких сценах добавьте экспокоррекцию +0.5…+1.0 EV — снимок станет светлее и чище по шуму в тенях."
+                        title: t("Кадр заметно недоэкспонирован", "Photo is noticeably underexposed"),
+                        explanation: isBeginner
+                            ? t(
+                                "Снимок получился слишком тёмным, хотя ярких пересветов нет. Так бывает, когда камера «пугается» яркого неба или снега и темнит всё фото.",
+                                "The photo came out quite dark even though no highlights are blown. Cameras often do this around bright skies or snow."
+                            )
+                            : t(
+                                "Общая яркость низкая при полном запасе в светах — вероятна ошибка матричного замера.",
+                                "Overall brightness is low with full highlight headroom — likely metering fooled by bright background."
+                            ),
+                        recommendation: t(
+                            "В таких сценах добавьте +0.5…+1.0 EV — снимок станет светлее и чище по шуму в тенях.",
+                            "Add +0.5…+1.0 EV in bright-background scenes for cleaner, brighter shadows."
+                        ),
+                        cameraRecipe: isBeginner ? t(
+                            "Колесо «+/-» в плюс (+0.7 EV) особенно часто нужно зимой на снегу и на фоне яркого неба.",
+                            "Dialing +/- positive (+0.7 EV) is especially helpful on snow or against bright skies."
+                        ) : nil
                     )
                 )
             } else if histogram.dynamicRangeSpread < 0.26 && hiPct < 0.5 && shPct < 1.0 {
@@ -285,9 +700,15 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                         id: "exposure.low_contrast",
                         category: .exposureBalance,
                         severity: .tip,
-                        title: "Плоский контраст (узкая гистограмма)",
-                        explanation: "Большинство тонов сжато в узком диапазоне — типично для пасмурного неба, дымки или контровой засветки объектива.",
-                        recommendation: "Проверьте точку чёрного и белого при проявке, а при съёмке ищите более выразительный направленный свет."
+                        title: t("Плоский контраст (узкая гистограмма)", "Flat contrast (narrow histogram)"),
+                        explanation: t(
+                            "Большинство тонов сжато в узком диапазоне — типично для пасмурного неба, дымки или контровой засветки объектива.",
+                            "Most tones sit in a narrow band — typical of overcast skies, haze, or lens flare."
+                        ),
+                        recommendation: t(
+                            "Добавьте немного контраста при обработке, а при съёмке ищите более выразительный направленный свет.",
+                            "Add gentle contrast during editing, or look for directional light when shooting."
+                        )
                     )
                 )
             }
@@ -295,28 +716,42 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
 
         // 6. Apple Vision — Subject / Face Sharpness (ignoring bokeh background)
         if let primary = vision?.primarySubject, primary.sharpnessLevel == .soft {
-            let subjectLabel = primary.kind == .face ? "на лице" : "на главном объекте"
+            let subjectLabel = primary.kind == .face
+                ? t("на лице", "on face")
+                : t("на главном объекте", "on main subject")
             if hasShutterShakeWarning {
                 findings.append(
                     CoachFinding(
                         id: "vision.subject_blur_shake",
                         category: .subjectSharpness,
                         severity: .critical,
-                        title: "Подтверждённый смаз \(subjectLabel)",
-                        explanation: "Детализация \(subjectLabel) заметно снижена (оценка резкости \(Int((primary.sharpnessScore * 100).rounded()))%), что напрямую совпадает с риском длинной выдержки.",
-                        recommendation: "Укоротите выдержку до безопасного порога и проверьте кадр на 100% (клавиша F)."
+                        title: t("Подтверждённый смаз \(subjectLabel)", "Confirmed blur \(subjectLabel)"),
+                        explanation: t(
+                            "Детализация \(subjectLabel) заметно снижена (оценка резкости \(Int((primary.sharpnessScore * 100).rounded()))%), что напрямую совпадает с длинной выдержкой.",
+                            "Detail \(subjectLabel) is soft (sharpness score \(Int((primary.sharpnessScore * 100).rounded()))%), matching the slow shutter warning."
+                        ),
+                        recommendation: t(
+                            "Укоротите выдержку до безопасного значения и проверьте кадр на 100% (клавиша F).",
+                            "Use a faster shutter speed next time and inspect at 100% (key F)."
+                        )
                     )
                 )
             } else if primary.kind == .face, let f = metadata.fNumber, f <= 2.0 {
-                let fStr = metadata.formattedAperture ?? "—"
+                let fStr = formatAperture(f)
                 findings.append(
                     CoachFinding(
                         id: "vision.face_soft_shallow_dof",
                         category: .subjectSharpness,
                         severity: .warning,
-                        title: "Мягкий фокус на лице (\(fStr))",
-                        explanation: "На сверхширокой диафрагме \(fStr) очень тонкая глубина резкости — фокус мог сместиться чуть вперёд или назад от глаз.",
-                        recommendation: "Проверьте глаза на 100% (клавиша F). В похожем сюжете используйте Eye-AF или прикройте диафрагму до f/2.2–f/2.8."
+                        title: t("Мягкий фокус на лице (\(fStr))", "Soft focus on face (\(fStr))"),
+                        explanation: t(
+                            "На сверхширокой диафрагме \(fStr) очень тонкая зона резкости — фокус мог сместиться чуть вперёд или назад от глаз.",
+                            "At \(fStr), the sharp zone is very thin — focus may have landed slightly in front of or behind the eyes."
+                        ),
+                        recommendation: t(
+                            "Проверьте глаза на 100% (клавиша F). В похожем сюжете используйте автофокус по глазам (Eye-AF) или прикройте диафрагму до f/2.2–f/2.8.",
+                            "Inspect eyes at 100% (F). Try Eye-AF or stop down slightly to f/2.2–f/2.8."
+                        )
                     )
                 )
             } else {
@@ -325,9 +760,15 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
                         id: "vision.subject_soft",
                         category: .subjectSharpness,
                         severity: .warning,
-                        title: "Пониженная резкость \(subjectLabel)",
-                        explanation: "Анализ Apple Vision показывает невысокую микрорезкость \(subjectLabel) (оценка \(Int((primary.sharpnessScore * 100).rounded()))%). Возможно, промах автофокуса, движение или мягкая оптика.",
-                        recommendation: "Увеличьте область объекта на 100% (клавиша F) или включите рамки (V) для визуальной проверки."
+                        title: t("Пониженная резкость \(subjectLabel)", "Soft sharpness \(subjectLabel)"),
+                        explanation: t(
+                            "Анализ Apple Vision показывает невысокую резкость \(subjectLabel) (оценка \(Int((primary.sharpnessScore * 100).rounded()))%). Возможно, промах автофокуса или движение.",
+                            "Apple Vision measured low sharpness \(subjectLabel) (score \(Int((primary.sharpnessScore * 100).rounded()))%). Could be missed focus or movement."
+                        ),
+                        recommendation: t(
+                            "Увеличьте объект на 100% (клавиша F) или включите рамки (V) для визуальной проверки.",
+                            "Zoom to 100% on the subject (F) or toggle boxes (V) to check visually."
+                        )
                     )
                 )
             }
@@ -337,16 +778,26 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
         if let vision, vision.hasSignificantHorizonTilt, let angle = vision.horizonAngleDegrees {
             let absAngle = abs(angle)
             let angleStr = String(format: "%.1f°", absAngle)
-            let direction = angle > 0 ? "вправо" : "влево"
+            let direction = angle > 0 ? t("вправо", "right") : t("влево", "left")
             let severity: FindingSeverity = absAngle >= 2.5 ? .warning : .tip
             findings.append(
                 CoachFinding(
                     id: "vision.horizon_tilt",
                     category: .horizonTilt,
                     severity: severity,
-                    title: "Горизонт завален на \(angleStr) \(direction)",
-                    explanation: "Apple Vision определил наклон линии горизонта на \(angleStr) (уверенность \(Int((vision.horizonConfidence * 100).rounded()))%).",
-                    recommendation: "Включите сетку третей (G) или линию горизонта (V) для оценки. При съёмке ориентируйтесь по электронному уровню камеры, а в редакторе выровняйте кадр на \(angleStr)."
+                    title: t("Горизонт завален на \(angleStr) \(direction)", "Horizon tilted \(angleStr) \(direction)"),
+                    explanation: t(
+                        "Apple Vision определил наклон линии горизонта на \(angleStr) (уверенность \(Int((vision.horizonConfidence * 100).rounded()))%).",
+                        "Apple Vision detected a \(angleStr) horizon tilt (confidence \(Int((vision.horizonConfidence * 100).rounded()))%)."
+                    ),
+                    recommendation: t(
+                        "Включите сетку (G) или линию горизонта (V). В редакторе легко выровнять кадр на \(angleStr).",
+                        "Toggle grid (G) or horizon line (V). Easy to straighten by \(angleStr) in an editor."
+                    ),
+                    cameraRecipe: isBeginner ? t(
+                        "Включите электронный уровень и сетку на экране камеры — привычка выравнивать кадр при съёмке экономит много времени.",
+                        "Enable the electronic level and grid on your camera screen to keep horizons level while shooting."
+                    ) : nil
                 )
             )
         }
@@ -363,11 +814,11 @@ public struct ExposureCoachEngine: PhotoAnalyzerProtocol, Sendable {
 
         let summaryHeadline: String
         if actionableCount == 0 {
-            summaryHeadline = "Грубых ошибок по экспозиции не найдено"
+            summaryHeadline = t("Грубых ошибок по экспозиции не найдено", "No major exposure issues found")
         } else if overallSeverity == .critical {
-            summaryHeadline = "Найдены серьёзные ошибки (\(actionableCount))"
+            summaryHeadline = t("Найдены серьёзные ошибки (\(actionableCount))", "Critical issues found (\(actionableCount))")
         } else {
-            summaryHeadline = "Есть рекомендации (\(actionableCount))"
+            summaryHeadline = t("Есть рекомендации (\(actionableCount))", "Recommendations (\(actionableCount))")
         }
 
         return PhotoCoachReport(

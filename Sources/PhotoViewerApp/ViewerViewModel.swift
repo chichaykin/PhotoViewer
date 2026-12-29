@@ -27,6 +27,7 @@ final class ViewerViewModel {
     var currentCoachReport: PhotoCoachReport?
     var cameraProfile: CameraProfile
     var appLanguage: AppLanguage
+    var coachSkillLevel: CoachSkillLevel
     var selectedGenre: SceneGenre = .auto
     var isLoadingImage: Bool = false
     var isScanningFolder: Bool = false
@@ -62,6 +63,7 @@ final class ViewerViewModel {
     private let coachEngine = ExposureCoachEngine()
     private static let cameraProfileDefaultsKey = "PhotoViewer.cameraProfile"
     private static let appLanguageDefaultsKey = "PhotoViewer.appLanguage"
+    private static let coachSkillLevelDefaultsKey = "PhotoViewer.coachSkillLevel"
     private var loadTask: Task<Void, Never>?
     private var openFolderTask: Task<Void, Never>?
     private var metadataTask: Task<Void, Never>?
@@ -85,6 +87,12 @@ final class ViewerViewModel {
         } else {
             self.appLanguage = .system
         }
+        if let rawSkill = UserDefaults.standard.string(forKey: Self.coachSkillLevelDefaultsKey),
+           let savedSkill = CoachSkillLevel(rawValue: rawSkill) {
+            self.coachSkillLevel = savedSkill
+        } else {
+            self.coachSkillLevel = .beginner
+        }
     }
 
     var resolvedLanguage: ResolvedLanguage {
@@ -98,6 +106,20 @@ final class ViewerViewModel {
     func setAppLanguage(_ language: AppLanguage) {
         appLanguage = language
         UserDefaults.standard.set(language.rawValue, forKey: Self.appLanguageDefaultsKey)
+        recomputeFolderReports()
+        recomputeCoachReport()
+    }
+
+    func setCoachSkillLevel(_ level: CoachSkillLevel) {
+        guard coachSkillLevel != level else { return }
+        coachSkillLevel = level
+        UserDefaults.standard.set(level.rawValue, forKey: Self.coachSkillLevelDefaultsKey)
+        recomputeFolderReports()
+        recomputeCoachReport()
+    }
+
+    func toggleCoachSkillLevel() {
+        setCoachSkillLevel(coachSkillLevel == .beginner ? .pro : .beginner)
     }
 
     func updateCameraProfile(_ profile: CameraProfile) {
@@ -126,7 +148,9 @@ final class ViewerViewModel {
             histogram: currentHistogramResult?.histogram,
             vision: currentVisionResult,
             profile: cameraProfile,
-            genre: selectedGenre
+            genre: selectedGenre,
+            skillLevel: coachSkillLevel,
+            language: resolvedLanguage
         )
         currentCoachReport = report
 
@@ -150,7 +174,9 @@ final class ViewerViewModel {
                 histogram: nil,
                 vision: nil,
                 profile: cameraProfile,
-                genre: selectedGenre
+                genre: selectedGenre,
+                skillLevel: coachSkillLevel,
+                language: resolvedLanguage
             )
             updatedReports[id] = report
             updatedSeverities[id] = report.overallSeverity
@@ -497,6 +523,8 @@ final class ViewerViewModel {
         refreshSessionSummary()
         let profileSnapshot = cameraProfile
         let genreSnapshot = selectedGenre
+        let skillSnapshot = coachSkillLevel
+        let langSnapshot = resolvedLanguage
         let engine = coachEngine
 
         folderScanTask = Task(priority: .utility) { [weak self] in
@@ -514,7 +542,9 @@ final class ViewerViewModel {
                     histogram: nil,
                     vision: nil,
                     profile: profileSnapshot,
-                    genre: genreSnapshot
+                    genre: genreSnapshot,
+                    skillLevel: skillSnapshot,
+                    language: langSnapshot
                 )
                 batchMetadata[asset.id] = metadata
                 batchReports[asset.id] = report

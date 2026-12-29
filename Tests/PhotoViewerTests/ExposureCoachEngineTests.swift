@@ -227,4 +227,120 @@ final class ExposureCoachEngineTests: XCTestCase {
         let genericApsC = PhotoMetadata(focalLengthMM: 35, cameraMake: "FUJIFILM", cameraModel: "X-T5")
         XCTAssertEqual(profile.effectiveFocalLength35mm(for: genericApsC) ?? 0, 52.5, accuracy: 0.01)
     }
+
+    func testBeginnerModeProvidesComparisonTableCameraRecipeMiniLessonAndGauge() {
+        let metadata = PhotoMetadata(
+            exposureTimeSeconds: 1.0 / 100.0,
+            fNumber: 6.3,
+            iso: 400,
+            focalLengthMM: 144,
+            focalLength35mmEq: 216
+        )
+        let report = engine.analyze(
+            metadata: metadata,
+            histogram: nil,
+            vision: nil,
+            profile: CameraProfile(),
+            genre: .auto,
+            skillLevel: .beginner,
+            language: .russian
+        )
+        let shake = report.findings.first(where: { $0.category == .shutterShake })
+        XCTAssertNotNil(shake)
+        XCTAssertEqual(shake?.exposureChanges.count, 3)
+        XCTAssertTrue(shake?.exposureChanges.first(where: { $0.id == "shutter" })?.didChange == true)
+        XCTAssertTrue(shake?.exposureChanges.first(where: { $0.id == "iso" })?.didChange == true)
+        XCTAssertNotNil(shake?.cameraRecipe)
+        XCTAssertNotNil(shake?.miniLesson)
+        XCTAssertNotNil(shake?.gauge)
+        XCTAssertTrue((shake?.gauge?.currentPosition ?? 1) < (shake?.gauge?.targetPosition ?? 0))
+        XCTAssertTrue(shake?.explanation.contains("бинокль") == true)
+    }
+
+    func testProModeReturnsConciseFindingsWithoutMiniLesson() {
+        let metadata = PhotoMetadata(
+            exposureTimeSeconds: 1.0 / 100.0,
+            fNumber: 6.3,
+            iso: 400,
+            focalLengthMM: 144,
+            focalLength35mmEq: 216
+        )
+        let report = engine.analyze(
+            metadata: metadata,
+            histogram: nil,
+            vision: nil,
+            profile: CameraProfile(),
+            genre: .auto,
+            skillLevel: .pro,
+            language: .russian
+        )
+        let shake = report.findings.first(where: { $0.category == .shutterShake })
+        XCTAssertNotNil(shake)
+        XCTAssertTrue(shake?.exposureChanges.isEmpty == true)
+        XCTAssertNil(shake?.cameraRecipe)
+        XCTAssertNil(shake?.miniLesson)
+        XCTAssertNotNil(shake?.gauge)
+        XCTAssertTrue(shake?.explanation.contains("стопа") == true)
+    }
+
+    func testEnglishCoachOutputTranslatesTitlesChangesAndGauges() {
+        let metadata = PhotoMetadata(
+            exposureTimeSeconds: 1.0 / 100.0,
+            fNumber: 6.3,
+            iso: 400,
+            focalLengthMM: 144,
+            focalLength35mmEq: 216
+        )
+        let report = engine.analyze(
+            metadata: metadata,
+            histogram: nil,
+            vision: nil,
+            profile: CameraProfile(),
+            genre: .auto,
+            skillLevel: .beginner,
+            language: .english
+        )
+        let shake = report.findings.first(where: { $0.category == .shutterShake })
+        XCTAssertNotNil(shake)
+        XCTAssertTrue(shake?.title.contains("zoom") == true || shake?.title.contains("blur") == true)
+        XCTAssertTrue(shake?.cameraRecipe?.contains("Auto-ISO") == true)
+        XCTAssertEqual(shake?.gauge?.leftLabel, "Slow (blur)")
+        XCTAssertEqual(shake?.gauge?.rightLabel, "Fast (sharp)")
+        XCTAssertTrue(report.formattedSafeShutter(in: .english)?.hasSuffix(" s") == true)
+    }
+
+    func testVisionConfirmedSharpSubjectSoftensShutterShakeTitle() {
+        let metadata = PhotoMetadata(
+            exposureTimeSeconds: 1.0 / 100.0,
+            fNumber: 6.3,
+            iso: 400,
+            focalLengthMM: 144,
+            focalLength35mmEq: 216
+        )
+        let sharpVision = VisionAnalysisResult(
+            subjects: [
+                SubjectSharpnessRegion(
+                    id: "obj-0",
+                    kind: .salientObject,
+                    boundingBox: NormalizedRect(x: 0.3, y: 0.3, width: 0.4, height: 0.4),
+                    laplacianVariance: 500,
+                    sharpnessScore: 0.78,
+                    sharpnessLevel: .sharp
+                )
+            ]
+        )
+        let report = engine.analyze(
+            metadata: metadata,
+            histogram: nil,
+            vision: sharpVision,
+            profile: CameraProfile(),
+            genre: .auto,
+            skillLevel: .beginner,
+            language: .russian
+        )
+        let shake = report.findings.first(where: { $0.category == .shutterShake })
+        XCTAssertNotNil(shake)
+        XCTAssertTrue(shake?.title.contains("резкий") == true)
+        XCTAssertTrue(shake?.explanation.contains("удержали камеру") == true)
+    }
 }

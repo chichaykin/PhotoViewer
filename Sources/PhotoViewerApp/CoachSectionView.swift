@@ -9,14 +9,34 @@ struct CoachSectionView: View {
         let s = viewModel.strings
 
         VStack(alignment: .leading, spacing: 10) {
-            // Header + Profile popover button
-            HStack {
+            // Header + Skill toggle + Profile popover button
+            HStack(spacing: 6) {
                 Text(s.sectionCoach)
                     .font(.system(size: 10, weight: .bold))
                     .tracking(0.6)
                     .foregroundStyle(.white.opacity(0.48))
 
                 Spacer(minLength: 0)
+
+                Button {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        viewModel.toggleCoachSkillLevel()
+                    }
+                } label: {
+                    Text(viewModel.coachSkillLevel.localizedName(in: s.language))
+                        .font(.system(size: 9.8, weight: .semibold))
+                        .foregroundStyle(viewModel.coachSkillLevel == .beginner ? Color(red: 0.35, green: 0.72, blue: 1.0) : .white.opacity(0.78))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(
+                            viewModel.coachSkillLevel == .beginner
+                                ? Color(red: 0.35, green: 0.72, blue: 1.0).opacity(0.16)
+                                : Color.white.opacity(0.08),
+                            in: Capsule()
+                        )
+                }
+                .buttonStyle(.plain)
+                .help(s.coachSkillLevelHelp)
 
                 Button {
                     isShowingProfilePopover.toggle()
@@ -68,7 +88,12 @@ struct CoachSectionView: View {
                         .foregroundStyle(.white.opacity(0.5))
                         .padding(.vertical, 2)
                 } else {
-                    CoachVerdictBanner(report: report, requestedGenre: viewModel.selectedGenre, strings: s)
+                    CoachVerdictBanner(
+                        report: report,
+                        requestedGenre: viewModel.selectedGenre,
+                        skillLevel: viewModel.coachSkillLevel,
+                        strings: s
+                    )
 
                     if viewModel.isLoadingVision {
                         HStack(spacing: 6) {
@@ -128,6 +153,7 @@ struct CoachSectionView: View {
 private struct CoachVerdictBanner: View {
     let report: PhotoCoachReport
     let requestedGenre: SceneGenre
+    let skillLevel: CoachSkillLevel
     let strings: AppStrings
 
     private var accentColor: Color {
@@ -153,8 +179,12 @@ private struct CoachVerdictBanner: View {
         if requestedGenre == .auto && report.effectiveGenre != .auto {
             parts.append("\(strings.coachSubjectPrefix) \(report.effectiveGenre.localizedName(in: strings.language))")
         }
-        if let safe = report.formattedSafeShutter {
-            parts.append("\(strings.coachSafeShutterPrefix) \(safe)")
+        if let safe = report.formattedSafeShutter(in: strings.language) {
+            if skillLevel == .beginner {
+                parts.append("\(strings.coachBeginnerSafeShutterPrefix) \(safe)")
+            } else {
+                parts.append("\(strings.coachSafeShutterPrefix) \(safe)")
+            }
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -198,6 +228,8 @@ private struct CoachFindingCard: View {
     let onToggleVision: () -> Void
     let onZoomToSubject: () -> Void
 
+    @State private var isLessonExpanded = false
+
     private var accentColor: Color {
         switch finding.severity {
         case .critical:
@@ -235,7 +267,8 @@ private struct CoachFindingCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
+            // Title
             HStack(alignment: .top, spacing: 7) {
                 Image(systemName: iconName)
                     .font(.system(size: 11.5, weight: .semibold))
@@ -250,18 +283,28 @@ private struct CoachFindingCard: View {
                 Spacer(minLength: 0)
             }
 
+            // Explanation
             Text(finding.explanation)
                 .font(.system(size: 11.2))
-                .foregroundStyle(.white.opacity(0.76))
+                .foregroundStyle(.white.opacity(0.78))
                 .fixedSize(horizontal: false, vertical: true)
 
-            VStack(alignment: .leading, spacing: 5) {
+            // Visual Gauge (Variant 3)
+            if let gauge = finding.gauge {
+                CoachGaugeView(gauge: gauge, markerColor: accentColor)
+                    .padding(.top, 2)
+            }
+
+            // Recommendation + Before/After Table (Variant 1)
+            VStack(alignment: .leading, spacing: 6) {
                 Text("→ \(finding.recommendation)")
-                    .font(.system(size: 11.2, weight: .medium))
+                    .font(.system(size: 11.1, weight: .medium))
                     .foregroundStyle(.white.opacity(0.92))
                     .fixedSize(horizontal: false, vertical: true)
 
-                if let suggested = finding.suggestedExposure {
+                if !finding.exposureChanges.isEmpty {
+                    ExposureChangesTable(rows: finding.exposureChanges, accentColor: accentColor, strings: strings)
+                } else if let suggested = finding.suggestedExposure {
                     HStack(spacing: 5) {
                         Image(systemName: "arrow.triangle.2.circlepath")
                             .font(.system(size: 9.5))
@@ -275,6 +318,7 @@ private struct CoachFindingCard: View {
                     .background(accentColor.opacity(0.22), in: Capsule())
                 }
 
+                // Inline action buttons
                 if isClippingFinding {
                     Button(action: onToggleZebra) {
                         HStack(spacing: 4) {
@@ -354,7 +398,69 @@ private struct CoachFindingCard: View {
             }
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.black.opacity(0.26), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+            // Camera recipe (Variant 2)
+            if let recipe = finding.cameraRecipe {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "camera.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(accentColor.opacity(0.9))
+                        .padding(.top, 2)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(strings.coachCameraRecipeHeader)
+                            .font(.system(size: 9.8, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.62))
+                        Text(recipe)
+                            .font(.system(size: 10.8))
+                            .foregroundStyle(.white.opacity(0.86))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
+
+            // Expandable Mini-Lesson (Variant 2)
+            if let lesson = finding.miniLesson {
+                VStack(alignment: .leading, spacing: 5) {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            isLessonExpanded.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: isLessonExpanded ? "book.fill" : "book.closed")
+                                .font(.system(size: 10))
+                            Text(strings.coachMiniLessonTitle)
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Spacer(minLength: 0)
+                            Image(systemName: isLessonExpanded ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 9.5, weight: .semibold))
+                        }
+                        .foregroundStyle(.white.opacity(0.72))
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                    }
+                    .buttonStyle(.plain)
+                    .help(strings.coachMiniLessonHelp)
+
+                    if isLessonExpanded {
+                        Text(lesson)
+                            .font(.system(size: 10.8))
+                            .foregroundStyle(.white.opacity(0.78))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+                }
+            }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -363,6 +469,134 @@ private struct CoachFindingCard: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(accentColor.opacity(0.24), lineWidth: 1)
         )
+    }
+}
+
+private struct CoachGaugeView: View {
+    let gauge: CoachGauge
+    let markerColor: Color
+
+    private var gradientColors: [Color] {
+        let red = Color(red: 0.95, green: 0.30, blue: 0.28).opacity(0.85)
+        let amber = Color(red: 0.98, green: 0.70, blue: 0.22).opacity(0.85)
+        let green = Color(red: 0.22, green: 0.80, blue: 0.48).opacity(0.85)
+        return gauge.direction == .higherIsBetter ? [red, amber, green] : [green, amber, red]
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            GeometryReader { geo in
+                let width = max(1, geo.size.width)
+                let targetX = width * gauge.targetPosition
+                let currentX = min(width - 5, max(5, width * gauge.currentPosition))
+
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(LinearGradient(colors: gradientColors, startPoint: .leading, endPoint: .trailing))
+                        .frame(height: 6)
+
+                    // Safe threshold tick
+                    Rectangle()
+                        .fill(.white.opacity(0.95))
+                        .frame(width: 2, height: 12)
+                        .offset(x: targetX - 1)
+
+                    // Current value marker
+                    Circle()
+                        .fill(markerColor)
+                        .frame(width: 11, height: 11)
+                        .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+                        .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                        .offset(x: currentX - 5.5)
+                }
+                .frame(height: 14)
+            }
+            .frame(height: 14)
+
+            HStack {
+                Text(gauge.leftLabel)
+                    .font(.system(size: 9.2))
+                    .foregroundStyle(.white.opacity(0.5))
+                Spacer(minLength: 4)
+                Text("\(gauge.currentLabel)  →  \(gauge.targetLabel)")
+                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.82))
+                Spacer(minLength: 4)
+                Text(gauge.rightLabel)
+                    .font(.system(size: 9.2))
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 5)
+        .background(.black.opacity(0.2), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+}
+
+private struct ExposureChangesTable: View {
+    let rows: [ExposureChangeRow]
+    let accentColor: Color
+    let strings: AppStrings
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(strings.coachCompareHeaderParam)
+                    .frame(width: 68, alignment: .leading)
+                Text(strings.coachCompareHeaderNow)
+                    .frame(width: 52, alignment: .center)
+                Text("")
+                    .frame(width: 12)
+                Text(strings.coachCompareHeaderBetter)
+                    .frame(width: 58, alignment: .center)
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 9.2, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.45))
+
+            ForEach(rows) { row in
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        Text(row.parameter)
+                            .font(.system(size: 10.4, weight: .medium))
+                            .foregroundStyle(.white.opacity(row.didChange ? 0.92 : 0.56))
+                            .frame(width: 68, alignment: .leading)
+
+                        Text(row.currentValue)
+                            .font(.system(size: 10.4, design: .monospaced))
+                            .foregroundStyle(.white.opacity(row.didChange ? 0.65 : 0.5))
+                            .strikethrough(row.didChange, color: .white.opacity(0.35))
+                            .frame(width: 52, alignment: .center)
+
+                        Image(systemName: row.didChange ? "arrow.right" : "equal")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(row.didChange ? accentColor : .white.opacity(0.3))
+                            .frame(width: 12)
+
+                        Text(row.suggestedValue)
+                            .font(.system(size: 10.5, weight: row.didChange ? .bold : .regular, design: .monospaced))
+                            .foregroundStyle(row.didChange ? Color(red: 0.35, green: 0.92, blue: 0.58) : .white.opacity(0.5))
+                            .frame(width: 58, alignment: .center)
+
+                        Spacer(minLength: 0)
+                    }
+
+                    if row.didChange {
+                        Text(row.reason)
+                            .font(.system(size: 9.6))
+                            .foregroundStyle(.white.opacity(0.62))
+                            .padding(.leading, 2)
+                    }
+                }
+                .padding(.vertical, row.didChange ? 3 : 1)
+                .padding(.horizontal, 5)
+                .background(
+                    row.didChange ? accentColor.opacity(0.12) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                )
+            }
+        }
+        .padding(.top, 2)
     }
 }
 
@@ -375,6 +609,28 @@ private struct CameraProfilePopoverView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(s.cameraProfileTitle)
                 .font(.system(size: 13, weight: .semibold))
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(s.coachSkillLevelTitle)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+
+                Picker(
+                    s.coachSkillLevelTitle,
+                    selection: Binding(
+                        get: { viewModel.coachSkillLevel },
+                        set: { viewModel.setCoachSkillLevel($0) }
+                    )
+                ) {
+                    ForEach(CoachSkillLevel.allCases, id: \.self) { level in
+                        Text(level.localizedName(in: s.language)).tag(level)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+
+            Divider()
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(s.isoCeilingTitle)

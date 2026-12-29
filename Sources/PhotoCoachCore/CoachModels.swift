@@ -1,5 +1,79 @@
 import Foundation
 
+public enum CoachSkillLevel: String, Sendable, Codable, CaseIterable, Hashable {
+    case beginner
+    case pro
+
+    public func localizedName(in language: ResolvedLanguage) -> String {
+        switch self {
+        case .beginner:
+            return language == .russian ? "Новичок" : "Beginner"
+        case .pro:
+            return language == .russian ? "Про" : "Pro"
+        }
+    }
+}
+
+public struct ExposureChangeRow: Identifiable, Sendable, Codable, Hashable {
+    public let id: String
+    public let parameter: String
+    public let currentValue: String
+    public let suggestedValue: String
+    public let reason: String
+    public let didChange: Bool
+
+    public init(
+        id: String,
+        parameter: String,
+        currentValue: String,
+        suggestedValue: String,
+        reason: String,
+        didChange: Bool
+    ) {
+        self.id = id
+        self.parameter = parameter
+        self.currentValue = currentValue
+        self.suggestedValue = suggestedValue
+        self.reason = reason
+        self.didChange = didChange
+    }
+}
+
+public enum GaugeDirection: String, Sendable, Codable, Hashable {
+    /// Higher/rightward values are safer (e.g. shutter speed).
+    case higherIsBetter
+    /// Lower/leftward values are safer (e.g. ISO noise, clipping).
+    case lowerIsBetter
+}
+
+public struct CoachGauge: Sendable, Codable, Hashable {
+    public let leftLabel: String
+    public let rightLabel: String
+    public let currentLabel: String
+    public let targetLabel: String
+    public let currentPosition: Double
+    public let targetPosition: Double
+    public let direction: GaugeDirection
+
+    public init(
+        leftLabel: String,
+        rightLabel: String,
+        currentLabel: String,
+        targetLabel: String,
+        currentPosition: Double,
+        targetPosition: Double,
+        direction: GaugeDirection
+    ) {
+        self.leftLabel = leftLabel
+        self.rightLabel = rightLabel
+        self.currentLabel = currentLabel
+        self.targetLabel = targetLabel
+        self.currentPosition = min(1.0, max(0.0, currentPosition))
+        self.targetPosition = min(1.0, max(0.0, targetPosition))
+        self.direction = direction
+    }
+}
+
 public enum FindingSeverity: Int, Sendable, Codable, Comparable, Hashable {
     case good = 0
     case tip = 1
@@ -64,6 +138,10 @@ public struct CoachFinding: Identifiable, Sendable, Codable, Hashable {
     public let explanation: String
     public let recommendation: String
     public let suggestedExposure: ExposureSetting?
+    public let exposureChanges: [ExposureChangeRow]
+    public let cameraRecipe: String?
+    public let miniLesson: String?
+    public let gauge: CoachGauge?
 
     public init(
         id: String,
@@ -72,7 +150,11 @@ public struct CoachFinding: Identifiable, Sendable, Codable, Hashable {
         title: String,
         explanation: String,
         recommendation: String,
-        suggestedExposure: ExposureSetting? = nil
+        suggestedExposure: ExposureSetting? = nil,
+        exposureChanges: [ExposureChangeRow] = [],
+        cameraRecipe: String? = nil,
+        miniLesson: String? = nil,
+        gauge: CoachGauge? = nil
     ) {
         self.id = id
         self.category = category
@@ -81,6 +163,10 @@ public struct CoachFinding: Identifiable, Sendable, Codable, Hashable {
         self.explanation = explanation
         self.recommendation = recommendation
         self.suggestedExposure = suggestedExposure
+        self.exposureChanges = exposureChanges
+        self.cameraRecipe = cameraRecipe
+        self.miniLesson = miniLesson
+        self.gauge = gauge
     }
 }
 
@@ -116,6 +202,14 @@ public struct PhotoCoachReport: Sendable, Codable, Hashable {
         guard let safeShutterThresholdSeconds else { return nil }
         return PhotoMetadata(exposureTimeSeconds: safeShutterThresholdSeconds).formattedShutterSpeed
     }
+
+    public func formattedSafeShutter(in language: ResolvedLanguage) -> String? {
+        guard let base = formattedSafeShutter else { return nil }
+        if language == .english {
+            return base.replacingOccurrences(of: " с", with: " s")
+        }
+        return base
+    }
 }
 
 public protocol PhotoAnalyzerProtocol: Sendable {
@@ -124,11 +218,31 @@ public protocol PhotoAnalyzerProtocol: Sendable {
         histogram: HistogramData?,
         vision: VisionAnalysisResult?,
         profile: CameraProfile,
-        genre: SceneGenre
+        genre: SceneGenre,
+        skillLevel: CoachSkillLevel,
+        language: ResolvedLanguage
     ) -> PhotoCoachReport
 }
 
 public extension PhotoAnalyzerProtocol {
+    func analyze(
+        metadata: PhotoMetadata,
+        histogram: HistogramData?,
+        vision: VisionAnalysisResult?,
+        profile: CameraProfile,
+        genre: SceneGenre
+    ) -> PhotoCoachReport {
+        analyze(
+            metadata: metadata,
+            histogram: histogram,
+            vision: vision,
+            profile: profile,
+            genre: genre,
+            skillLevel: .beginner,
+            language: .russian
+        )
+    }
+
     func analyze(
         metadata: PhotoMetadata,
         histogram: HistogramData?,
@@ -140,7 +254,9 @@ public extension PhotoAnalyzerProtocol {
             histogram: histogram,
             vision: nil,
             profile: profile,
-            genre: genre
+            genre: genre,
+            skillLevel: .beginner,
+            language: .russian
         )
     }
 }

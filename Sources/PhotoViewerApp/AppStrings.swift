@@ -237,6 +237,22 @@ struct AppStrings: Sendable {
     var coachExposureOK: String { t("Экспозиция в порядке", "Exposure looks good") }
     var coachSubjectPrefix: String { t("Сюжет:", "Genre:") }
     var coachSafeShutterPrefix: String { t("Порог с рук: ≤", "Handheld floor: ≤") }
+    var coachBeginnerSafeShutterPrefix: String { t("Безопаснее быстрее", "Safer faster than") }
+    var coachSkillLevelTitle: String { t("Уровень объяснений", "Explanation level") }
+    var coachSkillLevelHelp: String {
+        t(
+            "Переключить уровень объяснений: Новичок (простой язык, шкалы и мини-уроки) или Про (краткие технические данные)",
+            "Switch explanation level: Beginner (plain language, gauges & mini-lessons) or Pro (concise technical notes)"
+        )
+    }
+    var coachCompareHeaderParam: String { t("Параметр", "Setting") }
+    var coachCompareHeaderNow: String { t("Сейчас", "Now") }
+    var coachCompareHeaderBetter: String { t("Лучше", "Better") }
+    var coachCameraRecipeHeader: String { t("На камере в следующий раз", "On your camera next time") }
+    var coachMiniLessonTitle: String { t("Почему так? Мини-урок", "Why? Mini-lesson") }
+    var coachMiniLessonHelp: String {
+        t("Раскрыть или скрыть простое объяснение", "Expand or collapse the beginner explanation")
+    }
 
     func zebraInlineTitle(isVisible: Bool) -> String {
         isVisible ? t("Скрыть зебру (\(keys.j))", "Hide zebra (\(keys.j))") : t("Показать зебру (\(keys.j))", "Show zebra (\(keys.j))")
