@@ -107,6 +107,7 @@ public enum FindingCategory: String, Sendable, Codable, Hashable, CaseIterable {
     case exposureBalance
     case subjectSharpness
     case horizonTilt
+    case composition
 
     public var localizedNameRU: String {
         switch self {
@@ -126,6 +127,8 @@ public enum FindingCategory: String, Sendable, Codable, Hashable, CaseIterable {
             return "Резкость объекта"
         case .horizonTilt:
             return "Горизонт"
+        case .composition:
+            return "Композиция"
         }
     }
 }

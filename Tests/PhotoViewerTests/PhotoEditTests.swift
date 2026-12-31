@@ -183,6 +183,93 @@ final class PhotoEditTests: XCTestCase {
         XCTAssertEqual((exif[kCGImagePropertyExifFNumber] as? NSNumber)?.doubleValue ?? 0, 2.8, accuracy: 0.01)
     }
 
+    func testOverwriteOriginalReplacesJpegInPlaceWithExifAndNoTempFiles() throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("PhotoViewerOverwriteTests-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let sourceURL = tempRoot.appendingPathComponent("DSC_0100.jpg")
+        let srcImage = try makeQuadrantImage(width: 400, height: 300)
+
+        let sourceProps: [CFString: Any] = [
+            kCGImagePropertyOrientation: 6,
+            kCGImagePropertyTIFFDictionary: [
+                kCGImagePropertyTIFFMake: "Sony",
+                kCGImagePropertyTIFFModel: "ILCE-7M4",
+                kCGImagePropertyTIFFOrientation: 6
+            ],
+            kCGImagePropertyExifDictionary: [
+                kCGImagePropertyExifISOSpeedRatings: [400],
+                kCGImagePropertyExifFNumber: 2.8,
+                kCGImagePropertyExifExposureTime: 0.004
+            ]
+        ]
+
+        let dest = try XCTUnwrap(CGImageDestinationCreateWithURL(sourceURL as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, srcImage, sourceProps as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+
+        let asset = PhotoAsset(
+            id: sourceURL.path,
+            displayName: sourceURL.lastPathComponent,
+            rawURL: nil,
+            jpegURL: sourceURL,
+            primaryKind: .jpeg,
+            fileSizeBytes: 1024,
+            modificationDate: nil
+        )
+
+        XCTAssertTrue(ImageEditRenderer.canOverwriteOriginal(asset: asset))
+
+        // Source has Orientation 6 -> decoded upright size is 300x400.
+        // Rotate 90° CW -> 400x300, then crop 50% x 50% -> 200x150.
+        let params = PhotoEditParams(
+            quarterTurnsClockwise: 1,
+            cropRect: PhotoCoachCore.NormalizedRect(x: 0.0, y: 0.0, width: 0.5, height: 0.5)
+        )
+
+        let replacedURL = try ImageEditRenderer.overwriteOriginal(asset: asset, params: params)
+        XCTAssertEqual(replacedURL.standardizedFileURL, sourceURL.standardizedFileURL)
+
+        let contents = try fm.contentsOfDirectory(atPath: tempRoot.path)
+        XCTAssertEqual(contents, ["DSC_0100.jpg"])
+
+        let replacedSource = try XCTUnwrap(CGImageSourceCreateWithURL(replacedURL as CFURL, nil))
+        let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(replacedSource, 0, nil) as? [CFString: Any])
+        XCTAssertEqual((props[kCGImagePropertyOrientation] as? NSNumber)?.intValue, 1)
+        XCTAssertEqual((props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue, 200)
+        XCTAssertEqual((props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue, 150)
+
+        let tiff = try XCTUnwrap(props[kCGImagePropertyTIFFDictionary] as? [CFString: Any])
+        XCTAssertEqual((tiff[kCGImagePropertyTIFFOrientation] as? NSNumber)?.intValue, 1)
+        XCTAssertEqual(tiff[kCGImagePropertyTIFFModel] as? String, "ILCE-7M4")
+
+        let exif = try XCTUnwrap(props[kCGImagePropertyExifDictionary] as? [CFString: Any])
+        XCTAssertEqual((exif[kCGImagePropertyExifFNumber] as? NSNumber)?.doubleValue ?? 0, 2.8, accuracy: 0.01)
+    }
+
+    func testOverwriteOriginalRejectsStandaloneRawAsset() {
+        let rawURL = URL(fileURLWithPath: "/tmp/DSC_0200.ARW")
+        let asset = PhotoAsset(
+            id: rawURL.path,
+            displayName: rawURL.lastPathComponent,
+            rawURL: rawURL,
+            jpegURL: nil,
+            primaryKind: .raw,
+            fileSizeBytes: 1024,
+            modificationDate: nil
+        )
+
+        XCTAssertFalse(ImageEditRenderer.canOverwriteOriginal(asset: asset))
+        XCTAssertThrowsError(try ImageEditRenderer.overwriteOriginal(asset: asset, params: PhotoEditParams(quarterTurnsClockwise: 1))) { error in
+            guard case ImageEditExportError.unsupportedOverwriteFormat = error else {
+                XCTFail("Expected unsupportedOverwriteFormat, got \(error)")
+                return
+            }
+        }
+    }
+
     // MARK: - Helpers
 
     private func makeSolidImage(width: Int, height: Int, r: UInt8, g: UInt8, b: UInt8) throws -> CGImage {

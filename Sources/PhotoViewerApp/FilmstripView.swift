@@ -129,6 +129,7 @@ struct FilmstripView: View {
                             ForEach(items, id: \.asset.id) { item in
                                 FilmstripThumbnailCell(
                                     asset: item.asset,
+                                    revision: viewModel.assetRevision(for: item.asset.id),
                                     isSelected: item.index == viewModel.selectedIndex,
                                     severity: viewModel.folderSeverities[item.asset.id],
                                     flag: viewModel.flag(for: item.asset),
@@ -215,6 +216,7 @@ private struct FilmstripFilterPill: View {
 
 private struct FilmstripThumbnailCell: View {
     let asset: PhotoAsset
+    let revision: Int
     let isSelected: Bool
     let severity: FindingSeverity?
     let flag: CullingFlag
@@ -341,7 +343,7 @@ private struct FilmstripThumbnailCell: View {
         .animation(.easeOut(duration: 0.14), value: isSelected)
         .contentShape(Rectangle())
         .help(asset.displayName)
-        .task(id: asset.id) {
+        .task(id: "\(asset.id)#\(revision)") {
             thumbnail = await loadThumbnail()
         }
     }

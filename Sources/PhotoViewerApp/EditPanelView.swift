@@ -1,3 +1,4 @@
+import AppKit
 import PhotoCoachCore
 import SwiftUI
 
@@ -307,16 +308,31 @@ struct EditPanelView: View {
                     .help(s.editResetHelp)
                 }
 
-                // 5. Save Copy Next to Original
+                // 5. Save Copy Next to Original (hold Shift to Replace Original)
+                let isShiftReplace = viewModel.isShiftKeyPressed
+                let canReplace = viewModel.canOverwriteCurrentOriginal
+                let isActionDisabled = viewModel.draftEdit.isIdentity
+                    || viewModel.isExportingEdit
+                    || (isShiftReplace && !canReplace)
                 Button {
-                    viewModel.exportCurrentEditedCopy()
+                    let liveShiftOnly = NSEvent.modifierFlags.intersection([.shift, .command, .control, .option]) == .shift
+                    if isShiftReplace || liveShiftOnly {
+                        viewModel.overwriteCurrentOriginal()
+                    } else {
+                        viewModel.exportCurrentEditedCopy()
+                    }
                 } label: {
                     HStack(spacing: 7) {
                         if viewModel.isExportingEdit {
                             ProgressView()
                                 .controlSize(.small)
                                 .tint(.white)
-                            Text(s.editExportingLabel)
+                            Text(viewModel.isReplacingOriginal ? s.editReplacingLabel : s.editExportingLabel)
+                                .font(.system(size: 12, weight: .semibold))
+                        } else if isShiftReplace {
+                            Image(systemName: canReplace ? "arrow.triangle.2.circlepath" : "nosign")
+                                .font(.system(size: 12, weight: .semibold))
+                            Text(canReplace ? s.editReplaceOriginalButton : s.editReplaceUnsupportedButton)
                                 .font(.system(size: 12, weight: .semibold))
                         } else {
                             Image(systemName: "square.and.arrow.down")
@@ -329,15 +345,17 @@ struct EditPanelView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 9)
                     .background(
-                        (viewModel.draftEdit.isIdentity || viewModel.isExportingEdit)
+                        isActionDisabled
                             ? Color.white.opacity(0.1)
-                            : Color.accentColor,
+                            : ((isShiftReplace || viewModel.isReplacingOriginal)
+                                ? Color(red: 0.88, green: 0.25, blue: 0.22)
+                                : Color.accentColor),
                         in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                     )
                 }
                 .buttonStyle(.plain)
-                .disabled(viewModel.draftEdit.isIdentity || viewModel.isExportingEdit)
-                .help(s.editExportCopyHelp)
+                .disabled(isActionDisabled)
+                .help(isShiftReplace ? (canReplace ? s.editReplaceOriginalHelp : s.editReplaceUnsupportedHelp) : s.editExportCopyHelp)
 
                 // 6. Cancel / Done
                 HStack(spacing: 8) {

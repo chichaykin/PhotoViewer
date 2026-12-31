@@ -129,12 +129,20 @@ struct CoachSectionView: View {
                                         withAnimation(.easeOut(duration: 0.18)) {
                                             viewModel.openEditModeAndAutoStraighten()
                                         }
+                                    },
+                                    isGridVisible: viewModel.isGridOverlayVisible,
+                                    onToggleGrid: {
+                                        viewModel.toggleGridOverlay()
                                     }
                                 )
                             }
                         }
                     }
                 }
+
+                // On-demand AI Coach (works with or without EXIF metadata)
+                AICoachCardView(viewModel: viewModel)
+                    .padding(.top, 2)
             } else if viewModel.isLoadingImage || viewModel.isLoadingHistogram {
                 HStack(spacing: 8) {
                     ProgressView()
@@ -145,6 +153,9 @@ struct CoachSectionView: View {
                         .foregroundStyle(.white.opacity(0.58))
                 }
                 .padding(.vertical, 4)
+
+                AICoachCardView(viewModel: viewModel)
+                    .padding(.top, 2)
             } else {
                 Text(s.coachEmptyPrompt)
                     .font(.system(size: 11.5))
@@ -239,6 +250,8 @@ private struct CoachFindingCard: View {
     let onToggleVision: () -> Void
     let onZoomToSubject: () -> Void
     let onStraighten: () -> Void
+    let isGridVisible: Bool
+    let onToggleGrid: () -> Void
 
     @State private var isLessonExpanded = false
 
@@ -276,6 +289,10 @@ private struct CoachFindingCard: View {
 
     private var isHorizonFinding: Bool {
         finding.category == .horizonTilt
+    }
+
+    private var isCompositionFinding: Bool {
+        finding.category == .composition
     }
 
     var body: some View {
@@ -382,6 +399,46 @@ private struct CoachFindingCard: View {
                     }
                 }
 
+                if isCompositionFinding {
+                    HStack(spacing: 6) {
+                        Button(action: onToggleGrid) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "grid")
+                                    .font(.system(size: 9.5))
+                                Text(strings.gridInlineTitle(isVisible: isGridVisible))
+                                    .font(.system(size: 10.2, weight: .semibold))
+                            }
+                            .foregroundStyle(isGridVisible ? .black : .white.opacity(0.9))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3.5)
+                            .background(
+                                isGridVisible ? Color.white : Color.white.opacity(0.12),
+                                in: Capsule()
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help(strings.gridOverlayHelp(isVisible: isGridVisible))
+
+                        Button(action: onToggleVision) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "person.crop.rectangle")
+                                    .font(.system(size: 9.5))
+                                Text(strings.boxesInlineTitle(isVisible: isVisionVisible))
+                                    .font(.system(size: 10.2, weight: .semibold))
+                            }
+                            .foregroundStyle(isVisionVisible ? .black : .white.opacity(0.9))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3.5)
+                            .background(
+                                isVisionVisible ? Color.white : Color.white.opacity(0.12),
+                                in: Capsule()
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help(strings.visionOverlayHelp(isVisible: isVisionVisible))
+                    }
+                }
+
                 if isHorizonFinding {
                     HStack(spacing: 6) {
                         Button(action: onStraighten) {
@@ -404,6 +461,46 @@ private struct CoachFindingCard: View {
                                 Image(systemName: "level")
                                     .font(.system(size: 9.5))
                                 Text(strings.horizonInlineTitle(isVisible: isVisionVisible))
+                                    .font(.system(size: 10.2, weight: .semibold))
+                            }
+                            .foregroundStyle(isVisionVisible ? .black : .white.opacity(0.9))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3.5)
+                            .background(
+                                isVisionVisible ? Color.white : Color.white.opacity(0.12),
+                                in: Capsule()
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help(strings.visionOverlayHelp(isVisible: isVisionVisible))
+                    }
+                }
+
+                if isCompositionFinding {
+                    HStack(spacing: 6) {
+                        Button(action: onToggleGrid) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "grid")
+                                    .font(.system(size: 9.5))
+                                Text(strings.gridInlineTitle(isVisible: isGridVisible))
+                                    .font(.system(size: 10.2, weight: .semibold))
+                            }
+                            .foregroundStyle(isGridVisible ? .black : .white.opacity(0.9))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3.5)
+                            .background(
+                                isGridVisible ? Color.white : Color.white.opacity(0.12),
+                                in: Capsule()
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help(strings.gridOverlayHelp(isVisible: isGridVisible))
+
+                        Button(action: onToggleVision) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "person.crop.rectangle")
+                                    .font(.system(size: 9.5))
+                                Text(strings.boxesInlineTitle(isVisible: isVisionVisible))
                                     .font(.system(size: 10.2, weight: .semibold))
                             }
                             .foregroundStyle(isVisionVisible ? .black : .white.opacity(0.9))
