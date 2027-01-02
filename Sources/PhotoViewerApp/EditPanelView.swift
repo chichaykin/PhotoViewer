@@ -357,38 +357,22 @@ struct EditPanelView: View {
                 .disabled(isActionDisabled)
                 .help(isShiftReplace ? (canReplace ? s.editReplaceOriginalHelp : s.editReplaceUnsupportedHelp) : s.editExportCopyHelp)
 
-                // 6. Cancel / Done
-                HStack(spacing: 8) {
-                    Button {
-                        withAnimation(.easeOut(duration: 0.16)) {
-                            viewModel.exitEditMode(commit: false)
-                        }
-                    } label: {
-                        Text(s.editCancelButton)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.85))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                // 6. Cancel
+                Button {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        viewModel.exitEditMode(commit: false)
                     }
-                    .buttonStyle(.plain)
-                    .help(s.editCancelHelp)
-
-                    Button {
-                        withAnimation(.easeOut(duration: 0.16)) {
-                            viewModel.exitEditMode(commit: true)
-                        }
-                    } label: {
-                        Text(s.editDoneButton)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.black)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .help(s.editDoneHelp)
+                } label: {
+                    Text(s.editCancelButton)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
+                .buttonStyle(.plain)
+                .disabled(viewModel.isExportingEdit)
+                .help(s.editCancelHelp)
             }
             .padding(14)
         }

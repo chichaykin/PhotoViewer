@@ -170,6 +170,11 @@ final class PhotoEditTests: XCTestCase {
         let merged = try XCTUnwrap(PhotoPairMerger.merge(entries: [entry]).first)
         XCTAssertEqual(standalone.id, merged.id)
 
+        let exported2Asset = try XCTUnwrap(PhotoPairMerger.standaloneAsset(for: FileEntry(url: exported2)))
+        var ordered = [exported2Asset, asset, standalone]
+        PhotoPairMerger.sort(&ordered)
+        XCTAssertEqual(ordered.map(\.id), [asset.id, standalone.id, exported2Asset.id])
+
         let exportedSource = try XCTUnwrap(CGImageSourceCreateWithURL(exported1 as CFURL, nil))
         let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(exportedSource, 0, nil) as? [CFString: Any])
 

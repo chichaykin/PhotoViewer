@@ -114,6 +114,9 @@ final class ViewerViewModel {
     private static let coachSkillLevelDefaultsKey = "PhotoViewer.coachSkillLevel"
     private static let aiCoachSettingsDefaultsKey = "PhotoViewer.aiCoachSettings"
     private static let workspaceLayoutDefaultsKey = "PhotoViewer.workspaceLayout"
+    private static let lastViewedLocationDefaultsKey = "PhotoViewer.lastViewedLocation"
+    private var scannedRecursively: Bool = false
+    private var hasAttemptedStartupRestore: Bool = false
     private var loadTask: Task<Void, Never>?
     private var openFolderTask: Task<Void, Never>?
     private var metadataTask: Task<Void, Never>?
@@ -480,7 +483,52 @@ final class ViewerViewModel {
         return "\(Int(percent.rounded()))%"
     }
 
+    func restoreLastViewedLocationIfNeeded() {
+        guard !hasAttemptedStartupRestore else { return }
+        hasAttemptedStartupRestore = true
+        guard !hasAssets, !isScanningFolder else { return }
+        guard let saved = loadLastViewedLocation() else { return }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: saved.folderPath, isDirectory: &isDir),
+              isDir.boolValue else {
+            return
+        }
+        openLocation(
+            url: saved.folderURL,
+            includeSubfolders: saved.scannedRecursively,
+            restoringLocation: saved
+        )
+    }
+
+    private func persistLastViewedLocation() {
+        guard let folderURL else { return }
+        let location = LastViewedLocation(
+            folderURL: folderURL,
+            scannedRecursively: scannedRecursively,
+            selectedAsset: currentAsset
+        )
+        if let data = try? JSONEncoder().encode(location) {
+            UserDefaults.standard.set(data, forKey: Self.lastViewedLocationDefaultsKey)
+        }
+    }
+
+    private func loadLastViewedLocation() -> LastViewedLocation? {
+        guard let data = UserDefaults.standard.data(forKey: Self.lastViewedLocationDefaultsKey) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(LastViewedLocation.self, from: data)
+    }
+
     func open(url: URL) {
+        hasAttemptedStartupRestore = true
+        openLocation(url: url, includeSubfolders: nil, restoringLocation: nil)
+    }
+
+    private func openLocation(
+        url: URL,
+        includeSubfolders: Bool?,
+        restoringLocation: LastViewedLocation?
+    ) {
         openFolderTask?.cancel()
         loadTask?.cancel()
         loadTask = nil
@@ -509,7 +557,7 @@ final class ViewerViewModel {
                         url.stopAccessingSecurityScopedResource()
                     }
                 }
-                return Result { try FolderScanner.scan(opening: url) }
+                return Result { try FolderScanner.scan(opening: url, includeSubfolders: includeSubfolders) }
             }.value
 
             guard !Task.isCancelled else { return }
@@ -517,9 +565,17 @@ final class ViewerViewModel {
 
             switch scanOutcome {
             case .failure(let error):
-                self.statusMessage = error.localizedDescription
+                if restoringLocation == nil {
+                    self.statusMessage = error.localizedDescription
+                }
             case .success(let result):
+                if result.assets.isEmpty && restoringLocation != nil {
+                    self.statusMessage = nil
+                    return
+                }
+
                 self.folderURL = result.folderURL
+                self.scannedRecursively = result.scannedRecursively
                 self.assets = result.assets
                 self.currentDecoded = nil
                 self.currentMetadata = nil
@@ -565,13 +621,22 @@ final class ViewerViewModel {
 
                 guard !result.assets.isEmpty else {
                     self.statusMessage = "В папке «\(result.folderURL.lastPathComponent)» и её подпапках нет поддерживаемых фотографий."
+                    self.persistLastViewedLocation()
                     return
                 }
                 self.statusMessage = nil
 
-                let initialIndex = result.initialSelectionID.flatMap { id in
-                    result.assets.firstIndex(where: { $0.id == id })
-                } ?? 0
+                let initialIndex: Int
+                if let restoringLocation {
+                    initialIndex = restoringLocation.resolveInitialIndex(
+                        in: result.assets,
+                        fallbackSelectionID: result.initialSelectionID
+                    ) ?? 0
+                } else {
+                    initialIndex = result.initialSelectionID.flatMap { id in
+                        result.assets.firstIndex(where: { $0.id == id })
+                    } ?? 0
+                }
                 self.select(index: initialIndex, forceReload: true)
                 self.startBackgroundFolderScan(for: result.assets)
             }
@@ -612,6 +677,7 @@ final class ViewerViewModel {
         }
 
         selectedIndex = clamped
+        persistLastViewedLocation()
         resetZoom(animated: false)
         loadTask?.cancel()
         metadataTask?.cancel()
@@ -1018,6 +1084,7 @@ final class ViewerViewModel {
                     isEditing = false
                     isPeekingOriginal = false
                     selectedIndex = 0
+                    persistLastViewedLocation()
                     statusMessage = "Все фотографии из папки перемещены в Корзину."
                 } else if let previousCurrentID,
                           let keptIndex = assets.firstIndex(where: { $0.id == previousCurrentID }) {
@@ -1747,6 +1814,15 @@ final class ViewerViewModel {
         }
     }
 
+    func confirmEditModeAndExportCopy() {
+        guard isEditing, !isExportingEdit else { return }
+        if draftEdit.isIdentity {
+            exitEditMode(commit: true)
+            return
+        }
+        exportCurrentEditedCopy()
+    }
+
     func exportCurrentEditedCopy() {
         guard let asset = currentAsset, let folderURL, !isExportingEdit else { return }
         let paramsToExport = isEditing ? draftEdit : (currentSavedEdit ?? .identity)
@@ -1754,16 +1830,7 @@ final class ViewerViewModel {
             return
         }
 
-        // Persist edits too if exporting directly from Edit Mode.
-        if isEditing {
-            let editChanged = savedEdits[asset.id] != paramsToExport
-            savedEdits[asset.id] = paramsToExport
-            persistEdit(paramsToExport, for: asset.id)
-            if let decoded = currentDecoded, editChanged || currentRenderedEditedImage == nil {
-                renderSavedEditIfNeeded(for: asset.id, decoded: decoded.image, edit: paramsToExport)
-            }
-        }
-
+        let sourceAssetID = asset.id
         let exportFolderURL = folderURL
         isExportingEdit = true
         Task { [weak self] in
@@ -1783,17 +1850,41 @@ final class ViewerViewModel {
                     return (url, entry)
                 }.value
 
+                self.savedEdits.removeValue(forKey: sourceAssetID)
+                self.persistEdit(nil, for: sourceAssetID)
+
+                let stillViewingSource = (self.currentAsset?.id == sourceAssetID)
+                if stillViewingSource {
+                    // Clear edit state before select(index:) so it does not re-persist draftEdit onto the original.
+                    self.isEditing = false
+                    self.isPeekingOriginal = false
+                    self.isDraggingStraighten = false
+                    self.draftEdit = .identity
+                    self.currentRenderedEditedImage = nil
+                    self.resetZoom(animated: false)
+                }
+
                 if self.folderURL == exportFolderURL,
-                   let newAsset = PhotoPairMerger.standaloneAsset(for: fileEntry),
-                   !self.assets.contains(where: { $0.id == newAsset.id }) {
-                    let previousSelectedID = self.currentAsset?.id
-                    self.assets.append(newAsset)
-                    PhotoPairMerger.sort(&self.assets)
-                    if let previousSelectedID,
-                       let updatedIndex = self.assets.firstIndex(where: { $0.id == previousSelectedID }) {
-                        self.selectedIndex = updatedIndex
+                   let newAsset = PhotoPairMerger.standaloneAsset(for: fileEntry) {
+                    if !self.assets.contains(where: { $0.id == newAsset.id }) {
+                        let previousSelectedID = self.currentAsset?.id
+                        self.assets.append(newAsset)
+                        PhotoPairMerger.sort(&self.assets)
+                        if let previousSelectedID,
+                           let updatedIndex = self.assets.firstIndex(where: { $0.id == previousSelectedID }) {
+                            self.selectedIndex = updatedIndex
+                        }
+                        self.refreshSessionSummary()
                     }
-                    self.refreshSessionSummary()
+
+                    if stillViewingSource,
+                       let targetIndex = self.assets.firstIndex(where: { $0.id == newAsset.id }) {
+                        if self.filmstripFilter != .all,
+                           !self.filteredFilmstripItems.contains(where: { $0.asset.id == newAsset.id }) {
+                            self.filmstripFilter = .all
+                        }
+                        self.select(index: targetIndex)
+                    }
                 }
 
                 self.isExportingEdit = false
@@ -2020,7 +2111,8 @@ final class ViewerViewModel {
     func handleKeyEvent(_ event: NSEvent) -> Bool {
         if let trashDialog = activeTrashConfirmation {
             switch event.keyCode {
-            case ViewerKeyCode.keyReturn, ViewerKeyCode.keypadEnter:
+            case ViewerKeyCode.space:
+                guard !event.isARepeat else { return true }
                 confirmTrashDialog(trashDialog)
                 return true
             case ViewerKeyCode.escape:
@@ -2037,8 +2129,14 @@ final class ViewerViewModel {
         }
 
         if isEditing {
+            if isExportingEdit {
+                return true
+            }
             switch event.keyCode {
-            case ViewerKeyCode.keyE, ViewerKeyCode.keyReturn, ViewerKeyCode.keypadEnter:
+            case ViewerKeyCode.keyReturn, ViewerKeyCode.keypadEnter:
+                confirmEditModeAndExportCopy()
+                return true
+            case ViewerKeyCode.keyE:
                 exitEditMode(commit: true)
                 return true
             case ViewerKeyCode.escape:

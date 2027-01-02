@@ -63,4 +63,48 @@ final class PhotoPairMergerTests: XCTestCase {
 
         XCTAssertEqual(assets.map(\.displayName), ["IMG_1.JPG", "IMG_2.JPG", "IMG_10.JPG"])
     }
+
+    func testEditedCopiesSortImmediatelyAfterOriginal() {
+        let dir = URL(fileURLWithPath: "/tmp/shoot")
+
+        // Standalone JPEG with edited copies
+        let standaloneEntries = [
+            FileEntry(url: dir.appendingPathComponent("IMG_1234_edited_10.jpg")),
+            FileEntry(url: dir.appendingPathComponent("IMG_1235.JPG")),
+            FileEntry(url: dir.appendingPathComponent("IMG_1234_edited.jpg")),
+            FileEntry(url: dir.appendingPathComponent("IMG_1234.JPG")),
+            FileEntry(url: dir.appendingPathComponent("IMG_1234_edited_2.jpg"))
+        ]
+        let standaloneAssets = PhotoPairMerger.merge(entries: standaloneEntries)
+        XCTAssertEqual(
+            standaloneAssets.map(\.displayName),
+            ["IMG_1234.JPG", "IMG_1234_edited.jpg", "IMG_1234_edited_2.jpg", "IMG_1234_edited_10.jpg", "IMG_1235.JPG"]
+        )
+
+        // RAW+JPEG pair with edited copies
+        let pairEntries = [
+            FileEntry(url: dir.appendingPathComponent("DSC001_edited_2.jpg")),
+            FileEntry(url: dir.appendingPathComponent("DSC002.JPG")),
+            FileEntry(url: dir.appendingPathComponent("DSC001.ARW")),
+            FileEntry(url: dir.appendingPathComponent("DSC001.JPG")),
+            FileEntry(url: dir.appendingPathComponent("DSC001_edited.jpg"))
+        ]
+        let pairAssets = PhotoPairMerger.merge(entries: pairEntries)
+        XCTAssertEqual(
+            pairAssets.map(\.displayName),
+            ["DSC001", "DSC001_edited.jpg", "DSC001_edited_2.jpg", "DSC002.JPG"]
+        )
+
+        // Same stem with different extensions and edited copy
+        let sameStemEntries = [
+            FileEntry(url: dir.appendingPathComponent("shot_edited.jpg")),
+            FileEntry(url: dir.appendingPathComponent("shot.png")),
+            FileEntry(url: dir.appendingPathComponent("shot.jpg"))
+        ]
+        let sameStemAssets = PhotoPairMerger.merge(entries: sameStemEntries)
+        XCTAssertEqual(
+            sameStemAssets.map(\.displayName),
+            ["shot.jpg", "shot.png", "shot_edited.jpg"]
+        )
+    }
 }

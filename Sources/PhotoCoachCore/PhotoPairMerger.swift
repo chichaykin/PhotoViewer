@@ -104,6 +104,12 @@ public enum PhotoPairMerger {
             if lhsDir != rhsDir {
                 return lhsDir.localizedStandardCompare(rhsDir) == .orderedAscending
             }
+            let lhsStem = lhs.displayURL.deletingPathExtension().lastPathComponent
+            let rhsStem = rhs.displayURL.deletingPathExtension().lastPathComponent
+            let stemOrder = lhsStem.localizedStandardCompare(rhsStem)
+            if stemOrder != .orderedSame {
+                return stemOrder == .orderedAscending
+            }
             let primary = lhs.displayName.localizedStandardCompare(rhs.displayName)
             if primary != .orderedSame {
                 return primary == .orderedAscending

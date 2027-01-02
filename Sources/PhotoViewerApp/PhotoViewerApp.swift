@@ -348,6 +348,7 @@ private struct ViewerRootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .photoViewerOpenURLs)) { notification in
             if let urls = notification.object as? [URL], let first = urls.first {
+                AppDelegate.pendingOpenURLs.removeAll()
                 viewModel.open(url: first)
             }
         }
@@ -373,7 +374,10 @@ private struct ViewerRootView: View {
         let args = Array(CommandLine.arguments.dropFirst())
         if let path = args.first(where: { !$0.hasPrefix("-") && FileManager.default.fileExists(atPath: $0) }) {
             viewModel.open(url: URL(fileURLWithPath: path))
+            return
         }
+
+        viewModel.restoreLastViewedLocationIfNeeded()
     }
 }
 
@@ -462,15 +466,18 @@ private struct TrashConfirmationDialogView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Text(confirmLabel)
-                        Text("↩")
-                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        Text(s.dialogMoveToTrashShortcutHint)
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
                             .foregroundStyle(.white.opacity(0.85))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                     }
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Color(red: 0.90, green: 0.24, blue: 0.22))
                 .controlSize(.large)
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(.space, modifiers: [])
                 .help(s.dialogMoveToTrashHelp)
             }
         }

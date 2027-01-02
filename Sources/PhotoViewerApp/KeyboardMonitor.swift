@@ -85,6 +85,7 @@ enum ViewerKeyCode {
     static let keyC: UInt16 = 8       // EN: C / RU: С
     static let keyReturn: UInt16 = 36
     static let keypadEnter: UInt16 = 76
+    static let space: UInt16 = 49
     static let keyBackslash: UInt16 = 42 // EN: \ / RU: Ё (or \)
     static let key0: UInt16 = 29
     static let key1: UInt16 = 18

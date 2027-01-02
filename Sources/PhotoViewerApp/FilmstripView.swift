@@ -151,8 +151,8 @@ struct FilmstripView: View {
                         .padding(.vertical, 5)
                     }
                 }
-                .onChange(of: viewModel.selectedIndex) { _, newIndex in
-                    scrollToSelection(index: newIndex, proxy: proxy, animated: true)
+                .onChange(of: viewModel.currentAsset?.id) { _, _ in
+                    scrollToSelection(index: viewModel.selectedIndex, proxy: proxy, animated: true)
                 }
                 .onAppear {
                     scrollToSelection(index: viewModel.selectedIndex, proxy: proxy, animated: false)

@@ -420,7 +420,7 @@ struct AppStrings: Sendable {
     // MARK: - Edit Mode
     func editButtonHelp(isEditing: Bool) -> String {
         if isEditing {
-            return t("Завершить и сохранить правки (\(keys.e) или Return)", "Finish and save edits (\(keys.e) or Return)")
+            return t("Закрыть редактирование (\(keys.e)). Return — сохранить копию рядом", "Close Edit Mode (\(keys.e)). Press Return to save a copy next to original")
         }
         return t("Редактирование: горизонт, обрезка, поворот (\(keys.e))", "Edit geometry: straighten, crop, rotate (\(keys.e))")
     }
@@ -465,11 +465,11 @@ struct AppStrings: Sendable {
     var editResetHelp: String {
         t("Сбросить поворот, отражение, наклон и обрезку к оригиналу", "Reset rotation, flip, straighten, and crop to original")
     }
-    var editExportCopyButton: String { t("Сохранить копию рядом", "Save Copy Next to Original") }
+    var editExportCopyButton: String { t("Сохранить копию рядом (↩)", "Save Copy Next to Original (↩)") }
     var editExportCopyHelp: String {
         t(
-            "Сохранить JPEG-копию с правками и EXIF в ту же папку рядом с оригиналом (⌘⇧E). Удерживайте Shift, чтобы заменить оригинал",
-            "Save an edited JPEG copy with EXIF metadata next to the original (⌘⇧E). Hold Shift to replace original"
+            "Сохранить JPEG-копию рядом с оригиналом (↩ или ⌘⇧E), выйти из редактирования и открыть копию. Никогда не перезаписывает файлы. Удерживайте Shift при клике, чтобы заменить оригинал",
+            "Save an edited JPEG copy next to the original (↩ or ⌘⇧E), exit Edit Mode, and open the copy. Never overwrites existing files. Hold Shift while clicking to replace the original"
         )
     }
     var editReplaceOriginalButton: String { t("Заменить оригинал", "Replace Original") }
@@ -488,10 +488,6 @@ struct AppStrings: Sendable {
     }
     var editExportingLabel: String { t("Экспорт…", "Exporting…") }
     var editReplacingLabel: String { t("Замена…", "Replacing…") }
-    var editDoneButton: String { t("Готово (Return)", "Done (Return)") }
-    var editDoneHelp: String {
-        t("Сохранить неразрушающие правки и выйти из режима редактирования (Return)", "Save non-destructive edits and exit Edit Mode (Return)")
-    }
     var editCropDimensionsLabel: String { t("Итоговый размер", "Output size") }
     var editEditedBadge: String { t("Изменён", "Edited") }
     var editToastSaved: String { t("Правки сохранены", "Edits saved") }
@@ -505,7 +501,7 @@ struct AppStrings: Sendable {
         t("Этот формат нельзя перезаписать напрямую", "This format cannot be overwritten directly")
     }
     var editCancelHelp: String { t("Отменить несохранённые правки (Esc)", "Discard unsaved changes (Esc)") }
-    var editCancelButton: String { t("Отмена", "Cancel") }
+    var editCancelButton: String { t("Отмена (Esc)", "Cancel (Esc)") }
     var badgeEdit: String { t("Правки", "Edit") }
 
     // MARK: - Session Summary
@@ -587,8 +583,9 @@ struct AppStrings: Sendable {
     var dialogTrashRejectsTitle: String { t("Переместить отмеченный брак в Корзину?", "Move rejected photos to Trash?") }
     var dialogTrashCurrentTitle: String { t("Переместить текущий кадр в Корзину?", "Move current photo to Trash?") }
     var dialogMoveToTrash: String { t("В Корзину", "Move to Trash") }
+    var dialogMoveToTrashShortcutHint: String { t("Пробел", "Space") }
     var dialogMoveToTrashHelp: String {
-        t("Подтвердить перемещение в Корзину macOS (Return / ↩)", "Confirm moving to macOS Trash (Return / ↩)")
+        t("Подтвердить перемещение в Корзину macOS (Пробел)", "Confirm moving to macOS Trash (Space)")
     }
     var dialogCancel: String { t("Отмена", "Cancel") }
     var dialogCancelHelp: String {
