@@ -55,7 +55,21 @@ final class ViewerViewModel {
     var isLoadingHistogram: Bool = false
     var isLoadingVision: Bool = false
     var isFilmstripVisible: Bool = true
-    var isInspectorVisible: Bool = true
+    var workspaceLayout: WorkspaceLayoutConfig
+    var isInspectorVisible: Bool {
+        get { workspaceLayout.isRightSidebarVisible }
+        set {
+            workspaceLayout.setSidebarVisible(newValue, for: .right)
+            persistWorkspaceLayout()
+        }
+    }
+    var isEffectiveLeftSidebarVisible: Bool {
+        workspaceLayout.isSidebarEffectivelyVisible(.left)
+    }
+    var isEffectiveRightSidebarVisible: Bool {
+        workspaceLayout.isSidebarEffectivelyVisible(.right)
+    }
+    var isShowingLayoutPopover: Bool = false
     var isZebraOverlayVisible: Bool = false
     var isGridOverlayVisible: Bool = false
     var isVisionOverlayVisible: Bool = false
@@ -99,6 +113,7 @@ final class ViewerViewModel {
     private static let appLanguageDefaultsKey = "PhotoViewer.appLanguage"
     private static let coachSkillLevelDefaultsKey = "PhotoViewer.coachSkillLevel"
     private static let aiCoachSettingsDefaultsKey = "PhotoViewer.aiCoachSettings"
+    private static let workspaceLayoutDefaultsKey = "PhotoViewer.workspaceLayout"
     private var loadTask: Task<Void, Never>?
     private var openFolderTask: Task<Void, Never>?
     private var metadataTask: Task<Void, Never>?
@@ -135,6 +150,14 @@ final class ViewerViewModel {
             self.aiCoachSettings = decoded
         } else {
             self.aiCoachSettings = AICoachSettings()
+        }
+        if let data = UserDefaults.standard.data(forKey: Self.workspaceLayoutDefaultsKey),
+           let decoded = try? JSONDecoder().decode(WorkspaceLayoutConfig.self, from: data) {
+            var normalized = decoded
+            normalized.normalized()
+            self.workspaceLayout = normalized
+        } else {
+            self.workspaceLayout = .defaultLayout
         }
         Task { [weak self] in
             guard let self else { return }
@@ -427,8 +450,11 @@ final class ViewerViewModel {
               imageSize.height > 0 else {
             return viewportSize
         }
-        let widthRatio = viewportSize.width / imageSize.width
-        let heightRatio = viewportSize.height / imageSize.height
+        let stageInset: CGFloat = (isCleanMode || isEditing) ? 0 : 12
+        let availWidth = max(1, viewportSize.width - stageInset)
+        let availHeight = max(1, viewportSize.height - stageInset)
+        let widthRatio = availWidth / imageSize.width
+        let heightRatio = availHeight / imageSize.height
         let scale = min(widthRatio, heightRatio)
         return CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
     }
@@ -1102,11 +1128,162 @@ final class ViewerViewModel {
     }
 
     func toggleFilmstrip() {
+        if isCleanMode {
+            isCleanMode = false
+            isFilmstripVisible = true
+            return
+        }
         isFilmstripVisible.toggle()
     }
 
+    func openLayoutCustomization() {
+        guard hasAssets else { return }
+        if isCleanMode {
+            isCleanMode = false
+        }
+        isShowingLayoutPopover = true
+    }
+
+    func toggleLeftSidebar() {
+        if isCleanMode {
+            isCleanMode = false
+            if !workspaceLayout.isSidebarEffectivelyVisible(.left) {
+                if !workspaceLayout.toggleSidebar(.left) {
+                    openLayoutCustomization()
+                    showToast(icon: "sidebar.left", text: strings.layoutEmptySideToast(.left))
+                    return
+                }
+                persistWorkspaceLayout()
+            }
+            return
+        }
+        if !workspaceLayout.toggleSidebar(.left) {
+            openLayoutCustomization()
+            showToast(icon: "sidebar.left", text: strings.layoutEmptySideToast(.left))
+            return
+        }
+        persistWorkspaceLayout()
+    }
+
+    func toggleRightSidebar() {
+        if isCleanMode {
+            isCleanMode = false
+            if !workspaceLayout.isSidebarEffectivelyVisible(.right) {
+                if !workspaceLayout.toggleSidebar(.right) {
+                    openLayoutCustomization()
+                    showToast(icon: "sidebar.right", text: strings.layoutEmptySideToast(.right))
+                    return
+                }
+                persistWorkspaceLayout()
+            }
+            return
+        }
+        if isEditing {
+            exitEditMode(commit: true)
+            workspaceLayout.setSidebarVisible(true, for: .right)
+            persistWorkspaceLayout()
+            return
+        }
+        if !workspaceLayout.toggleSidebar(.right) {
+            openLayoutCustomization()
+            showToast(icon: "sidebar.right", text: strings.layoutEmptySideToast(.right))
+            return
+        }
+        persistWorkspaceLayout()
+    }
+
     func toggleInspector() {
-        isInspectorVisible.toggle()
+        toggleRightSidebar()
+    }
+
+    func revealWidget(_ id: InspectorWidgetID) {
+        if isCleanMode {
+            isCleanMode = false
+        }
+        let targetSide = workspaceLayout.placement(for: id).side
+        if isEditing && targetSide == .right {
+            exitEditMode(commit: true)
+        }
+        workspaceLayout.revealWidget(id)
+        persistWorkspaceLayout()
+    }
+
+    func toggleWidgetVisibility(_ id: InspectorWidgetID) {
+        workspaceLayout.toggleVisibility(of: id)
+        persistWorkspaceLayout()
+    }
+
+    func setWidgetVisibility(_ visible: Bool, for id: InspectorWidgetID) {
+        workspaceLayout.setVisibility(visible, for: id)
+        persistWorkspaceLayout()
+    }
+
+    func toggleWidgetCollapsed(_ id: InspectorWidgetID) {
+        workspaceLayout.toggleCollapsed(of: id)
+        persistWorkspaceLayout()
+    }
+
+    func flipWidgetSide(_ id: InspectorWidgetID) {
+        let targetSide = workspaceLayout.placement(for: id).side.opposite
+        if isEditing && targetSide == .right {
+            exitEditMode(commit: true)
+        }
+        workspaceLayout.flipSide(of: id)
+        persistWorkspaceLayout()
+    }
+
+    func moveWidgetUp(_ id: InspectorWidgetID, visibleOnly: Bool = false) {
+        workspaceLayout.moveUp(id, visibleOnly: visibleOnly)
+        persistWorkspaceLayout()
+    }
+
+    func moveWidgetDown(_ id: InspectorWidgetID, visibleOnly: Bool = false) {
+        workspaceLayout.moveDown(id, visibleOnly: visibleOnly)
+        persistWorkspaceLayout()
+    }
+
+    func moveWidget(_ id: InspectorWidgetID, toSide targetSide: PanelSide, before targetID: InspectorWidgetID?) {
+        if isCleanMode {
+            isCleanMode = false
+        }
+        if isEditing && targetSide == .right {
+            exitEditMode(commit: true)
+        }
+        workspaceLayout.moveWidget(id, toSide: targetSide, before: targetID)
+        persistWorkspaceLayout()
+    }
+
+    func dropWidgetOnto(_ draggedID: InspectorWidgetID, targetID: InspectorWidgetID, side targetSide: PanelSide) {
+        if isCleanMode {
+            isCleanMode = false
+        }
+        if isEditing && targetSide == .right {
+            exitEditMode(commit: true)
+        }
+        workspaceLayout.dropWidget(draggedID, onto: targetID, on: targetSide)
+        persistWorkspaceLayout()
+    }
+
+    func applyLayoutPreset(_ preset: WorkspaceLayoutPreset) {
+        if isEditing {
+            exitEditMode(commit: true)
+        }
+        workspaceLayout.applyPreset(preset)
+        persistWorkspaceLayout()
+    }
+
+    func resetWorkspaceLayout() {
+        if isEditing {
+            exitEditMode(commit: true)
+        }
+        workspaceLayout = .defaultLayout
+        persistWorkspaceLayout()
+    }
+
+    private func persistWorkspaceLayout() {
+        if let data = try? JSONEncoder().encode(workspaceLayout) {
+            UserDefaults.standard.set(data, forKey: Self.workspaceLayoutDefaultsKey)
+        }
     }
 
     func toggleZebraOverlay() {
@@ -1669,12 +1846,7 @@ final class ViewerViewModel {
             targetIndex = assets.firstIndex { aiCoachProgressByAssetID[$0.id] != nil }
         }
         guard let targetIndex else { return }
-        if isCleanMode {
-            isCleanMode = false
-        }
-        if !isInspectorVisible {
-            isInspectorVisible = true
-        }
+        revealWidget(.aiCoach)
         if targetIndex != selectedIndex {
             select(index: targetIndex)
         }
@@ -1713,12 +1885,7 @@ final class ViewerViewModel {
     func requestAICoachCritique(forceRefresh: Bool = false) {
         guard let asset = currentAsset, let image = displayedImage else { return }
 
-        if isCleanMode {
-            isCleanMode = false
-        }
-        if !isInspectorVisible {
-            isInspectorVisible = true
-        }
+        revealWidget(.aiCoach)
         if isEditing {
             exitEditMode(commit: true)
         }
@@ -1916,8 +2083,11 @@ final class ViewerViewModel {
         case ViewerKeyCode.keyT:
             toggleFilmstrip()
             return true
+        case ViewerKeyCode.keyC:
+            toggleLeftSidebar()
+            return true
         case ViewerKeyCode.keyI:
-            toggleInspector()
+            toggleRightSidebar()
             return true
         case ViewerKeyCode.keyJ:
             toggleZebraOverlay()

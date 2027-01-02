@@ -63,11 +63,64 @@ struct AppStrings: Sendable {
         }
         return t("Показать сетку третей (\(keys.g))", "Show rule-of-thirds grid (\(keys.g))")
     }
+    func leftSidebarHelp(isVisible: Bool) -> String {
+        if isVisible {
+            return t("Скрыть левую панель разбора (\(keys.c))", "Hide analysis sidebar (\(keys.c))")
+        }
+        return t("Показать левую панель разбора (\(keys.c))", "Show analysis sidebar (\(keys.c))")
+    }
     func inspectorHelp(isVisible: Bool) -> String {
         if isVisible {
-            return t("Скрыть инспектор EXIF и гистограмму (\(keys.i))", "Hide EXIF & histogram inspector (\(keys.i))")
+            return t("Скрыть правый инспектор EXIF и гистограмму (\(keys.i))", "Hide right EXIF & histogram inspector (\(keys.i))")
         }
-        return t("Показать инспектор EXIF и гистограмму (\(keys.i))", "Show EXIF & histogram inspector (\(keys.i))")
+        return t("Показать правый инспектор EXIF и гистограмму (\(keys.i))", "Show right EXIF & histogram inspector (\(keys.i))")
+    }
+    var layoutPopoverButtonHelp: String {
+        t("Настройка панелей и блоков: показать/скрыть, порядок и перенос между сторонами", "Customize panels & widgets: show/hide, reorder, and move between sides")
+    }
+    var moreMenuHelp: String {
+        t("Дополнительно: итоги съёмки, чистый экран, полный экран, язык", "More: session summary, clean mode, fullscreen, language")
+    }
+    var layoutPopoverTitle: String { t("Панели и элементы", "Panels & Widgets") }
+    var layoutPresetsHeader: String { t("ПРЕСЕТЫ РАСКЛАДКИ", "LAYOUT PRESETS") }
+    var layoutPanelsHeader: String { t("ПАНЕЛИ", "PANELS") }
+    var layoutWidgetsHeader: String { t("БЛОКИ И ПОРЯДОК", "WIDGETS & ORDER") }
+    var layoutLeftPanelShort: String { t("Левая", "Left") }
+    var layoutRightPanelShort: String { t("Правая", "Right") }
+    var layoutFilmstripShort: String { t("Лента", "Filmstrip") }
+    var layoutResetDefault: String { t("Сбросить по умолчанию", "Reset to Default") }
+    var layoutDragTip: String {
+        t("Перетаскивайте блоки за заголовок прямо в панелях или между сторонами окна.", "Drag any widget header to reorder it or move it to the opposite panel.")
+    }
+    func layoutEmptySideToast(_ side: PanelSide) -> String {
+        side == .left
+            ? t("В левой панели пока нет блоков — выберите или перетащите их", "No widgets are assigned to the left panel — enable or drag one there")
+            : t("В правой панели пока нет блоков — выберите или перетащите их", "No widgets are assigned to the right panel — enable or drag one there")
+    }
+    func widgetCollapseHelp(isCollapsed: Bool) -> String {
+        isCollapsed ? t("Развернуть блок", "Expand widget") : t("Свернуть блок", "Collapse widget")
+    }
+    func widgetCollapseActionTitle(isCollapsed: Bool) -> String {
+        isCollapsed ? t("Развернуть", "Expand") : t("Свернуть", "Collapse")
+    }
+    var layoutNoWidgetsOnSide: String {
+        t("Нет блоков на этой стороне", "No widgets on this side")
+    }
+    func widgetDragHelp() -> String {
+        t("Перетащите за заголовок, чтобы поменять порядок или перенести на другую сторону", "Drag header to reorder or move to the opposite panel")
+    }
+    func widgetMoveToSideTitle(_ side: PanelSide) -> String {
+        side == .left ? t("Перенести влево", "Move to Left Panel") : t("Перенести вправо", "Move to Right Panel")
+    }
+    var widgetMoveUpTitle: String { t("Переместить выше", "Move Up") }
+    var widgetMoveDownTitle: String { t("Переместить ниже", "Move Down") }
+    var widgetHideTitle: String { t("Скрыть блок", "Hide Widget") }
+    var widgetActionsHelp: String { t("Действия с блоком: перенос, порядок, скрытие", "Widget actions: move, reorder, hide") }
+    func dropZoneLabel(for side: PanelSide) -> String {
+        side == .left ? t("Перетащите блок в левую панель", "Drop into Left Panel") : t("Перетащите блок в правую панель", "Drop into Right Panel")
+    }
+    var dropZoneAppendLabel: String {
+        t("Поместить в конец панели", "Drop at bottom of panel")
     }
     func filmstripHelp(isVisible: Bool) -> String {
         if isVisible {
@@ -108,7 +161,7 @@ struct AppStrings: Sendable {
 
     func coachStatusHelp(for report: PhotoCoachReport) -> String {
         let base = language == .russian ? report.summaryHeadline : englishSummaryHeadline(for: report)
-        return "\(base) — \(t("открыть инспектор", "open inspector")) (\(keys.i))"
+        return "\(base) — \(t("открыть фото-тренер", "open Photo Coach"))"
     }
 
     private func englishSummaryHeadline(for report: PhotoCoachReport) -> String {
@@ -489,6 +542,7 @@ struct AppStrings: Sendable {
     var badgeNavigate: String { t("Листать", "Navigate") }
     var badgeZoom: String { t("Зум 100%", "Zoom 100%") }
     var badgeInspector: String { t("EXIF и гистограмма", "EXIF & Histogram") }
+    var badgeCoachPanel: String { t("Панель разбора", "Analysis Panel") }
     var badgeZebra: String { t("Зебра", "Zebra") }
     var badgeGrid: String { t("Сетка", "Grid") }
     var badgeCull: String { t("Лучшее / Брак", "Pick / Reject") }
@@ -506,7 +560,10 @@ struct AppStrings: Sendable {
     var menuFaceZoom: String { t("Зум 100% на лицо / объект", "Zoom 100% to Face / Subject") }
     func menuVisionOverlay(_ visible: Bool) -> String { visible ? t("Скрыть рамки и горизонт", "Hide Sharpness Boxes & Horizon") : t("Показать рамки и горизонт", "Show Sharpness Boxes & Horizon") }
     var menuSessionSummary: String { t("Итоги съёмки…", "Session Summary…") }
-    func menuInspector(_ visible: Bool) -> String { visible ? t("Скрыть инспектор EXIF", "Hide EXIF Inspector") : t("Показать инспектор EXIF", "Show EXIF Inspector") }
+    func menuLeftSidebar(_ visible: Bool) -> String { visible ? t("Скрыть панель разбора (\(keys.c))", "Hide Analysis Panel (\(keys.c))") : t("Показать панель разбора (\(keys.c))", "Show Analysis Panel (\(keys.c))") }
+    func menuInspector(_ visible: Bool) -> String { visible ? t("Скрыть инспектор EXIF (\(keys.i))", "Hide EXIF Inspector (\(keys.i))") : t("Показать инспектор EXIF (\(keys.i))", "Show EXIF Inspector (\(keys.i))") }
+    var menuLayoutSubmenu: String { t("Расположение панелей", "Panel Layout") }
+    var menuCustomizeLayout: String { t("Настроить панели и элементы…", "Customize Panels & Widgets…") }
     func menuZebra(_ visible: Bool) -> String { visible ? t("Скрыть подсветку пересветов", "Hide Clipping Zebra") : t("Подсветка пересветов и теней", "Highlight & Shadow Zebra") }
     func menuGrid(_ visible: Bool) -> String { visible ? t("Скрыть сетку третей", "Hide Rule of Thirds Grid") : t("Показать сетку третей", "Show Rule of Thirds Grid") }
     func menuFilmstrip(_ visible: Bool) -> String { visible ? t("Скрыть ленту миниатюр", "Hide Filmstrip") : t("Показать ленту миниатюр", "Show Filmstrip") }

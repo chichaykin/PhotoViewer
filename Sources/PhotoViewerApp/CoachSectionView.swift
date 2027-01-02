@@ -3,6 +3,8 @@ import SwiftUI
 
 struct CoachSectionView: View {
     @Bindable var viewModel: ViewerViewModel
+    var panelSide: PanelSide = .left
+    var showsSectionTitle: Bool = true
     @State private var isShowingProfilePopover = false
 
     var body: some View {
@@ -11,12 +13,14 @@ struct CoachSectionView: View {
         VStack(alignment: .leading, spacing: 10) {
             // Header + Skill toggle + Profile popover button
             HStack(spacing: 6) {
-                Text(s.sectionCoach)
-                    .font(.system(size: 10, weight: .bold))
-                    .tracking(0.6)
-                    .foregroundStyle(.white.opacity(0.48))
+                if showsSectionTitle {
+                    Text(s.sectionCoach)
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(0.6)
+                        .foregroundStyle(.white.opacity(0.48))
 
-                Spacer(minLength: 0)
+                    Spacer(minLength: 0)
+                }
 
                 Button {
                     withAnimation(.easeOut(duration: 0.16)) {
@@ -38,6 +42,10 @@ struct CoachSectionView: View {
                 .buttonStyle(.plain)
                 .help(s.coachSkillLevelHelp)
 
+                if !showsSectionTitle {
+                    Spacer(minLength: 0)
+                }
+
                 Button {
                     isShowingProfilePopover.toggle()
                 } label: {
@@ -54,7 +62,7 @@ struct CoachSectionView: View {
                 }
                 .buttonStyle(.plain)
                 .help(s.cameraProfileButtonHelp)
-                .popover(isPresented: $isShowingProfilePopover, arrowEdge: .leading) {
+                .popover(isPresented: $isShowingProfilePopover, arrowEdge: panelSide == .left ? .trailing : .leading) {
                     CameraProfilePopoverView(viewModel: viewModel)
                 }
             }
@@ -139,10 +147,6 @@ struct CoachSectionView: View {
                         }
                     }
                 }
-
-                // On-demand AI Coach (works with or without EXIF metadata)
-                AICoachCardView(viewModel: viewModel)
-                    .padding(.top, 2)
             } else if viewModel.isLoadingImage || viewModel.isLoadingHistogram {
                 HStack(spacing: 8) {
                     ProgressView()
@@ -153,9 +157,6 @@ struct CoachSectionView: View {
                         .foregroundStyle(.white.opacity(0.58))
                 }
                 .padding(.vertical, 4)
-
-                AICoachCardView(viewModel: viewModel)
-                    .padding(.top, 2)
             } else {
                 Text(s.coachEmptyPrompt)
                     .font(.system(size: 11.5))
@@ -461,46 +462,6 @@ private struct CoachFindingCard: View {
                                 Image(systemName: "level")
                                     .font(.system(size: 9.5))
                                 Text(strings.horizonInlineTitle(isVisible: isVisionVisible))
-                                    .font(.system(size: 10.2, weight: .semibold))
-                            }
-                            .foregroundStyle(isVisionVisible ? .black : .white.opacity(0.9))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3.5)
-                            .background(
-                                isVisionVisible ? Color.white : Color.white.opacity(0.12),
-                                in: Capsule()
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .help(strings.visionOverlayHelp(isVisible: isVisionVisible))
-                    }
-                }
-
-                if isCompositionFinding {
-                    HStack(spacing: 6) {
-                        Button(action: onToggleGrid) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "grid")
-                                    .font(.system(size: 9.5))
-                                Text(strings.gridInlineTitle(isVisible: isGridVisible))
-                                    .font(.system(size: 10.2, weight: .semibold))
-                            }
-                            .foregroundStyle(isGridVisible ? .black : .white.opacity(0.9))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3.5)
-                            .background(
-                                isGridVisible ? Color.white : Color.white.opacity(0.12),
-                                in: Capsule()
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .help(strings.gridOverlayHelp(isVisible: isGridVisible))
-
-                        Button(action: onToggleVision) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "person.crop.rectangle")
-                                    .font(.system(size: 9.5))
-                                Text(strings.boxesInlineTitle(isVisible: isVisionVisible))
                                     .font(.system(size: 10.2, weight: .semibold))
                             }
                             .foregroundStyle(isVisionVisible ? .black : .white.opacity(0.9))

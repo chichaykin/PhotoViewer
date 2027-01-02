@@ -128,19 +128,15 @@ struct PhotoCanvasView: View {
                 isEnabled: !viewModel.isEditing
             )
         }
-        .ignoresSafeArea()
     }
 
     @ViewBuilder
     private func editCanvasContent(decoded: DecodedImageResult, viewport: CGSize) -> some View {
         let draft = viewModel.draftEdit
-        let topPad: CGFloat = 76
-        let bottomPad: CGFloat = viewModel.isFilmstripVisible ? 132 : 30
-        let leadingPad: CGFloat = 32
-        let trailingPad: CGFloat = 362
+        let stagePad: CGFloat = 20
 
-        let availW = max(120, viewport.width - leadingPad - trailingPad)
-        let availH = max(120, viewport.height - topPad - bottomPad)
+        let availW = max(120, viewport.width - stagePad * 2)
+        let availH = max(120, viewport.height - stagePad * 2)
 
         let oriented = EditGeometryMath.orientedDimensions(
             width: Double(decoded.image.width),
@@ -194,10 +190,7 @@ struct PhotoCanvasView: View {
             }
         }
         .frame(width: availW, height: availH)
-        .padding(.top, topPad)
-        .padding(.bottom, bottomPad)
-        .padding(.leading, leadingPad)
-        .padding(.trailing, trailingPad)
+        .padding(stagePad)
     }
 
     private func syncViewportMetrics(_ size: CGSize) {

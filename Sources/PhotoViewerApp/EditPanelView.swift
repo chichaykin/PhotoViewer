@@ -393,6 +393,7 @@ struct EditPanelView: View {
             .padding(14)
         }
         .frame(width: 324)
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)

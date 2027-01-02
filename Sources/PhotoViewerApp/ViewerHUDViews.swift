@@ -8,36 +8,53 @@ struct TopHUDBar: View {
     var body: some View {
         let s = viewModel.strings
 
-        HStack(spacing: 12) {
-            // Left: folder & filename
-            HStack(spacing: 8) {
+        HStack(spacing: 10) {
+            // Left: quick open, left panel toggle, folder & filename
+            HStack(spacing: 6) {
+                HUDIconButton(systemName: "folder", help: s.openButtonHelp) {
+                    viewModel.presentOpenPanel()
+                }
+
+                HUDIconButton(
+                    systemName: "sidebar.left",
+                    isActive: viewModel.isEffectiveLeftSidebarVisible,
+                    help: s.leftSidebarHelp(isVisible: viewModel.isEffectiveLeftSidebarVisible)
+                ) {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        viewModel.toggleLeftSidebar()
+                    }
+                }
+
+                HUDDivider()
+
                 if let folderURL = viewModel.folderURL {
                     Text(folderURL.lastPathComponent)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.58))
+                        .foregroundStyle(.white.opacity(0.55))
                         .lineLimit(1)
                     Text("/")
-                        .foregroundStyle(.white.opacity(0.25))
+                        .foregroundStyle(.white.opacity(0.24))
                 }
 
                 if let relativeSubfolder = viewModel.currentRelativeSubfolderPath {
                     Text(relativeSubfolder)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.52))
+                        .foregroundStyle(.white.opacity(0.5))
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Text("/")
-                        .foregroundStyle(.white.opacity(0.25))
+                        .foregroundStyle(.white.opacity(0.24))
                 }
 
                 if let asset = viewModel.currentAsset {
                     Text(asset.displayName)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 12.8, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
+                        .truncationMode(.middle)
 
                     Text(asset.badgeLabel)
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .font(.system(size: 9.8, weight: .bold, design: .rounded))
                         .foregroundStyle(asset.isPairedRawAndJpeg || asset.primaryKind == .raw ? Color.orange : Color.white.opacity(0.85))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -62,53 +79,8 @@ struct TopHUDBar: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Center: dimensions, counter & coach status
-            HStack(spacing: 10) {
-                if let report = viewModel.currentCoachReport, report.hasMetadata || !report.findings.isEmpty {
-                    CoachStatusPill(report: report, strings: s) {
-                        if !viewModel.isInspectorVisible {
-                            withAnimation(.easeOut(duration: 0.18)) {
-                                viewModel.isInspectorVisible = true
-                            }
-                        }
-                    }
-                }
-
-                if viewModel.activeAICoachCount > 0 {
-                    Button {
-                        viewModel.selectFirstAnalyzingAIAsset()
-                    } label: {
-                        HStack(spacing: 5) {
-                            AISpinnerRing(size: 10, lineWidth: 1.6, color: Color(red: 0.80, green: 0.70, blue: 1.0))
-                            Text(viewModel.activeAICoachCount == 1 ? "AI" : "AI ×\(viewModel.activeAICoachCount)")
-                                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                                .foregroundStyle(.white.opacity(0.95))
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3.5)
-                        .background(Color(red: 0.56, green: 0.40, blue: 0.96).opacity(0.28), in: Capsule())
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(Color(red: 0.66, green: 0.52, blue: 1.0).opacity(0.55), lineWidth: 1)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .help(s.aiCoachActiveProgressHelp(count: viewModel.activeAICoachCount))
-                }
-
-                if let dimensions = viewModel.dimensionsText {
-                    Text(dimensions)
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.68))
-                }
-
-                Text(viewModel.counterText)
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.92))
-            }
-
-            // Right: culling toggles, zoom pill & toolbar buttons
-            HStack(spacing: 6) {
+            // Center: culling flags, counter, dimensions & coach status
+            HStack(spacing: 8) {
                 Button {
                     viewModel.togglePickCurrent()
                 } label: {
@@ -143,15 +115,65 @@ struct TopHUDBar: View {
                 .buttonStyle(.plain)
                 .help(s.rejectButtonHelp(isRejected: viewModel.currentFlag == .reject))
 
+                Text(viewModel.counterText)
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.92))
+
+                if let dimensions = viewModel.dimensionsText {
+                    ViewThatFits(in: .horizontal) {
+                        Text(dimensions)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.62))
+                            .fixedSize()
+                        EmptyView()
+                    }
+                }
+
+                if let report = viewModel.currentCoachReport, report.hasMetadata || !report.findings.isEmpty {
+                    CoachStatusPill(report: report, strings: s) {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            viewModel.revealWidget(.photoCoach)
+                        }
+                    }
+                }
+
+                if viewModel.activeAICoachCount > 0 {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            viewModel.selectFirstAnalyzingAIAsset()
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            AISpinnerRing(size: 10, lineWidth: 1.6, color: Color(red: 0.80, green: 0.70, blue: 1.0))
+                            Text(viewModel.activeAICoachCount == 1 ? "AI" : "AI ×\(viewModel.activeAICoachCount)")
+                                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(.white.opacity(0.95))
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3.5)
+                        .background(Color(red: 0.56, green: 0.40, blue: 0.96).opacity(0.28), in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color(red: 0.66, green: 0.52, blue: 1.0).opacity(0.55), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help(s.aiCoachActiveProgressHelp(count: viewModel.activeAICoachCount))
+                }
+            }
+            .layoutPriority(1)
+
+            // Right: zoom, overlays, edit, layout & overflow menu
+            HStack(spacing: 5) {
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         viewModel.toggleFitAndActualSize()
                     }
                 } label: {
                     Text(viewModel.zoomDisplayText)
-                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                        .font(.system(size: 11.2, weight: .semibold, design: .monospaced))
                         .foregroundStyle(viewModel.isZoomed ? .black : .white.opacity(0.92))
-                        .padding(.horizontal, 9)
+                        .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(
                             viewModel.isZoomed ? Color.white : Color.white.opacity(0.12),
@@ -161,15 +183,13 @@ struct TopHUDBar: View {
                 .buttonStyle(.plain)
                 .help(s.zoomButtonHelp)
 
-                HUDIconButton(systemName: "folder", help: s.openButtonHelp) {
-                    viewModel.presentOpenPanel()
-                }
-
                 HUDIconButton(systemName: "viewfinder.circle", help: s.faceZoomButtonHelp) {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         viewModel.zoomToPrimarySubject()
                     }
                 }
+
+                HUDDivider()
 
                 HUDIconButton(
                     systemName: "person.crop.rectangle",
@@ -195,6 +215,8 @@ struct TopHUDBar: View {
                     viewModel.toggleGridOverlay()
                 }
 
+                HUDDivider()
+
                 HUDIconButton(
                     systemName: "crop.rotate",
                     isActive: viewModel.isEditing,
@@ -215,20 +237,7 @@ struct TopHUDBar: View {
                     }
                 }
 
-                HUDIconButton(
-                    systemName: "sidebar.right",
-                    isActive: viewModel.isInspectorVisible && !viewModel.isEditing,
-                    help: s.inspectorHelp(isVisible: viewModel.isInspectorVisible)
-                ) {
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        if viewModel.isEditing {
-                            viewModel.exitEditMode(commit: true)
-                            viewModel.isInspectorVisible = true
-                        } else {
-                            viewModel.toggleInspector()
-                        }
-                    }
-                }
+                HUDDivider()
 
                 HUDIconButton(
                     systemName: "film",
@@ -241,37 +250,87 @@ struct TopHUDBar: View {
                 }
 
                 HUDIconButton(
-                    systemName: "chart.bar.doc.horizontal",
-                    isActive: viewModel.isSessionSummaryPresented,
-                    help: s.sessionSummaryHelp
+                    systemName: "sidebar.right",
+                    isActive: viewModel.isEffectiveRightSidebarVisible && !viewModel.isEditing,
+                    help: s.inspectorHelp(isVisible: viewModel.isEffectiveRightSidebarVisible)
                 ) {
-                    viewModel.toggleSessionSummary()
-                }
-
-                HUDIconButton(systemName: "eye.slash", help: s.cleanModeHelp) {
                     withAnimation(.easeOut(duration: 0.18)) {
-                        viewModel.toggleCleanMode()
+                        viewModel.toggleRightSidebar()
                     }
                 }
 
-                HUDIconButton(systemName: "arrow.up.left.and.arrow.down.right", help: s.fullscreenHelp) {
-                    viewModel.toggleFullscreen()
+                HUDIconButton(
+                    systemName: "uiwindow.split.2x1",
+                    isActive: viewModel.isShowingLayoutPopover,
+                    help: s.layoutPopoverButtonHelp
+                ) {
+                    viewModel.isShowingLayoutPopover.toggle()
+                }
+                .popover(isPresented: $viewModel.isShowingLayoutPopover, arrowEdge: .bottom) {
+                    WorkspaceLayoutPopoverView(viewModel: viewModel)
                 }
 
-                LanguageMenuButton(viewModel: viewModel)
+                Menu {
+                    Button {
+                        viewModel.toggleSessionSummary()
+                    } label: {
+                        Label(s.menuSessionSummary, systemImage: "chart.bar.doc.horizontal")
+                    }
+
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            viewModel.toggleCleanMode()
+                        }
+                    } label: {
+                        Label(s.menuCleanMode(viewModel.isCleanMode), systemImage: "eye.slash")
+                    }
+
+                    Button {
+                        viewModel.toggleFullscreen()
+                    } label: {
+                        Label(s.fullscreenHelp, systemImage: "arrow.up.left.and.arrow.down.right")
+                    }
+
+                    Divider()
+
+                    Menu(s.languageMenuTitle) {
+                        ForEach(AppLanguage.allCases, id: \.self) { lang in
+                            Button {
+                                viewModel.setAppLanguage(lang)
+                            } label: {
+                                if viewModel.appLanguage == lang {
+                                    Label(lang.displayName(in: s.language), systemImage: "checkmark")
+                                } else {
+                                    Text(lang.displayName(in: s.language))
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(width: 28, height: 24)
+                        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(s.moreMenuHelp)
             }
+            .fixedSize(horizontal: true, vertical: false)
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(.white.opacity(0.14), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.4), radius: 14, y: 4)
-        .padding(.horizontal, 18)
-        .padding(.top, 14)
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
     }
 }
 
@@ -405,6 +464,7 @@ struct WelcomeEmptyView: View {
                     HStack(spacing: 18) {
                         ShortcutBadge(keys: "← →", label: s.badgeNavigate)
                         ShortcutBadge(keys: "\(k.z) / \(s.doubleClickShort)", label: s.badgeZoom)
+                        ShortcutBadge(keys: k.c, label: s.badgeCoachPanel)
                         ShortcutBadge(keys: k.i, label: s.badgeInspector)
                         ShortcutBadge(keys: k.j, label: s.badgeZebra)
                         ShortcutBadge(keys: k.g, label: s.badgeGrid)
@@ -561,6 +621,15 @@ private func coachStatusColor(for report: PhotoCoachReport) -> Color {
     return report.overallSeverity == .critical
         ? Color(red: 1.0, green: 0.30, blue: 0.26)
         : Color(red: 1.0, green: 0.68, blue: 0.20)
+}
+
+private struct HUDDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(.white.opacity(0.14))
+            .frame(width: 1, height: 16)
+            .padding(.horizontal, 2)
+    }
 }
 
 private struct HUDIconButton: View {

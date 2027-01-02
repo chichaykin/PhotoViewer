@@ -13,7 +13,7 @@ struct PhotoViewerApp: App {
         WindowGroup {
             ViewerRootView(viewModel: viewModel)
                 .preferredColorScheme(.dark)
-                .frame(minWidth: 720, minHeight: 480)
+                .frame(minWidth: 860, minHeight: 520)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 800)
@@ -42,12 +42,50 @@ struct PhotoViewerApp: App {
 
                 Divider()
 
-                Button(s.menuInspector(viewModel.isInspectorVisible)) {
+                Button(s.menuLeftSidebar(viewModel.isEffectiveLeftSidebarVisible)) {
                     withAnimation(.easeOut(duration: 0.18)) {
-                        viewModel.toggleInspector()
+                        viewModel.toggleLeftSidebar()
+                    }
+                }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+                .disabled(!viewModel.hasAssets)
+
+                Button(s.menuInspector(viewModel.isEffectiveRightSidebarVisible)) {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        viewModel.toggleRightSidebar()
                     }
                 }
                 .keyboardShortcut("i", modifiers: .command)
+                .disabled(!viewModel.hasAssets)
+
+                Menu(s.menuLayoutSubmenu) {
+                    ForEach(WorkspaceLayoutPreset.allCases, id: \.self) { preset in
+                        Button {
+                            withAnimation(.easeOut(duration: 0.18)) {
+                                viewModel.applyLayoutPreset(preset)
+                            }
+                        } label: {
+                            if viewModel.workspaceLayout == WorkspaceLayoutConfig.preset(preset) {
+                                Label(preset.localizedName(in: s.language), systemImage: "checkmark")
+                            } else {
+                                Text(preset.localizedName(in: s.language))
+                            }
+                        }
+                    }
+
+                    Divider()
+
+                    Button(s.menuCustomizeLayout) {
+                        viewModel.openLayoutCustomization()
+                    }
+
+                    Button(s.layoutResetDefault) {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            viewModel.resetWorkspaceLayout()
+                        }
+                    }
+                }
+                .disabled(!viewModel.hasAssets)
 
                 Button(s.menuZebra(viewModel.isZebraOverlayVisible)) {
                     viewModel.toggleZebraOverlay()
@@ -92,12 +130,14 @@ struct PhotoViewerApp: App {
                     }
                 }
                 .keyboardShortcut("t", modifiers: .command)
+                .disabled(!viewModel.hasAssets)
 
                 Button(s.menuCleanMode(viewModel.isCleanMode)) {
                     withAnimation(.easeOut(duration: 0.18)) {
                         viewModel.toggleCleanMode()
                     }
                 }
+                .disabled(!viewModel.hasAssets)
 
                 Divider()
 
@@ -191,57 +231,83 @@ private struct ViewerRootView: View {
                 Color.black.ignoresSafeArea()
 
                 if viewModel.hasAssets {
-                    PhotoCanvasView(viewModel: viewModel)
-
-                    VStack(spacing: 0) {
-                        if !viewModel.isCleanMode {
-                            TopHUDBar(viewModel: viewModel)
-                                .transition(.move(edge: .top).combined(with: .opacity))
-                        }
-
-                        if let toast = viewModel.activeToast {
-                            ToastBannerView(
-                                toast: toast,
-                                strings: s,
-                                onReveal: { url in
-                                    viewModel.revealInFinder(url)
-                                },
-                                onDismiss: {
-                                    viewModel.dismissToast()
-                                }
-                            )
-                            .padding(.top, 10)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                        }
-
-                        HStack(spacing: 0) {
-                            Spacer(minLength: 0)
-
-                            if !viewModel.isCleanMode && viewModel.isEditing {
-                                EditPanelView(viewModel: viewModel)
-                                    .padding(.trailing, 18)
-                                    .padding(.vertical, 12)
-                                    .transition(.move(edge: .trailing).combined(with: .opacity))
-                            } else if !viewModel.isCleanMode && viewModel.isInspectorVisible {
-                                InspectorPanelView(viewModel: viewModel)
-                                    .padding(.trailing, 18)
-                                    .padding(.vertical, 12)
-                                    .transition(.move(edge: .trailing).combined(with: .opacity))
-                            }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-
+                    Group {
                         if viewModel.isCleanMode {
-                            CleanModePill(viewModel: viewModel)
-                                .transition(.opacity)
-                        } else if viewModel.isFilmstripVisible {
-                            FilmstripView(viewModel: viewModel)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                            ZStack(alignment: .bottom) {
+                                PhotoCanvasView(viewModel: viewModel)
+                                    .ignoresSafeArea()
+
+                                CleanModePill(viewModel: viewModel)
+                                    .transition(.opacity)
+                            }
+                        } else {
+                            VStack(spacing: 8) {
+                                TopHUDBar(viewModel: viewModel)
+                                    .transition(.move(edge: .top).combined(with: .opacity))
+
+                                GeometryReader { rowGeo in
+                                    let sidebarWidth: CGFloat = rowGeo.size.width < 1100 ? 272 : 312
+
+                                    HStack(spacing: 0) {
+                                        if viewModel.isEffectiveLeftSidebarVisible {
+                                            SidebarDockView(side: .left, width: sidebarWidth, viewModel: viewModel)
+                                                .padding(.leading, 14)
+                                                .padding(.trailing, 10)
+                                                .transition(.move(edge: .leading).combined(with: .opacity))
+                                        } else {
+                                            SidebarEdgeDropTarget(side: .left, viewModel: viewModel)
+                                        }
+
+                                        ZStack(alignment: .top) {
+                                            PhotoCanvasView(viewModel: viewModel)
+
+                                            if let toast = viewModel.activeToast {
+                                                ToastBannerView(
+                                                    toast: toast,
+                                                    strings: s,
+                                                    onReveal: { url in
+                                                        viewModel.revealInFinder(url)
+                                                    },
+                                                    onDismiss: {
+                                                        viewModel.dismissToast()
+                                                    }
+                                                )
+                                                .padding(.top, 8)
+                                                .transition(.move(edge: .top).combined(with: .opacity))
+                                            }
+                                        }
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                                        if viewModel.isEditing {
+                                            EditPanelView(viewModel: viewModel)
+                                                .padding(.leading, 10)
+                                                .padding(.trailing, 14)
+                                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                                        } else if viewModel.isEffectiveRightSidebarVisible {
+                                            SidebarDockView(side: .right, width: sidebarWidth, viewModel: viewModel)
+                                                .padding(.leading, 10)
+                                                .padding(.trailing, 14)
+                                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                                        } else {
+                                            SidebarEdgeDropTarget(side: .right, viewModel: viewModel)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                                if viewModel.isFilmstripVisible {
+                                    FilmstripView(viewModel: viewModel)
+                                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                                }
+                            }
+                            .padding(.bottom, 10)
                         }
                     }
                     .animation(.easeOut(duration: 0.18), value: viewModel.isCleanMode)
                     .animation(.easeOut(duration: 0.18), value: viewModel.isFilmstripVisible)
-                    .animation(.easeOut(duration: 0.18), value: viewModel.isInspectorVisible)
+                    .animation(.easeOut(duration: 0.18), value: viewModel.isEffectiveLeftSidebarVisible)
+                    .animation(.easeOut(duration: 0.18), value: viewModel.isEffectiveRightSidebarVisible)
                     .animation(.easeOut(duration: 0.18), value: viewModel.isEditing)
                     .animation(.easeOut(duration: 0.18), value: viewModel.activeToast)
                 } else {

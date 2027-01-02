@@ -4,6 +4,8 @@ import SwiftUI
 
 struct AICoachCardView: View {
     @Bindable var viewModel: ViewerViewModel
+    var panelSide: PanelSide = .left
+    var embeddedInWidgetCard: Bool = false
 
     private static let aiAccent = Color(red: 0.62, green: 0.48, blue: 1.0)
 
@@ -31,27 +33,33 @@ struct AICoachCardView: View {
     var body: some View {
         let s = viewModel.strings
 
-        VStack(alignment: .leading, spacing: 10) {
+        let content = VStack(alignment: .leading, spacing: 10) {
             // Header + settings gear
             HStack(spacing: 6) {
-                HStack(spacing: 5) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(Self.aiAccent)
-                    Text(s.aiCoachCardTitle)
-                        .font(.system(size: 10, weight: .bold))
-                        .tracking(0.6)
-                        .foregroundStyle(.white.opacity(0.62))
-                }
+                if !embeddedInWidgetCard {
+                    HStack(spacing: 5) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(Self.aiAccent)
+                        Text(s.aiCoachCardTitle)
+                            .font(.system(size: 10, weight: .bold))
+                            .tracking(0.6)
+                            .foregroundStyle(.white.opacity(0.62))
+                    }
 
-                Spacer(minLength: 0)
+                    Spacer(minLength: 0)
+                }
 
                 Text(viewModel.aiCoachSettings.provider.shortName)
                     .font(.system(size: 9.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(.white.opacity(0.65))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(.white.opacity(0.06), in: Capsule())
+                    .background(.white.opacity(0.08), in: Capsule())
+
+                if embeddedInWidgetCard {
+                    Spacer(minLength: 0)
+                }
 
                 Button {
                     viewModel.isShowingAISettingsPopover.toggle()
@@ -64,7 +72,7 @@ struct AICoachCardView: View {
                 }
                 .buttonStyle(.plain)
                 .help(s.aiCoachSettingsHelp)
-                .popover(isPresented: $viewModel.isShowingAISettingsPopover, arrowEdge: .leading) {
+                .popover(isPresented: $viewModel.isShowingAISettingsPopover, arrowEdge: panelSide == .left ? .trailing : .leading) {
                     AICoachSettingsPopoverView(viewModel: viewModel)
                 }
             }
@@ -138,13 +146,19 @@ struct AICoachCardView: View {
                 .background(Color(red: 1.0, green: 0.68, blue: 0.22).opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
         }
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Self.aiAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(Self.aiAccent.opacity(0.26), lineWidth: 1)
-        )
+
+        if embeddedInWidgetCard {
+            content
+        } else {
+            content
+                .padding(10)
+                .background(Self.aiAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(Self.aiAccent.opacity(0.26), lineWidth: 1)
+                )
+        }
     }
 
     @ViewBuilder

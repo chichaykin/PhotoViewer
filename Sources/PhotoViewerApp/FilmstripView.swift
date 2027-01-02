@@ -108,8 +108,8 @@ struct FilmstripView: View {
                 .help(s.sessionSummaryHelp)
             }
             .padding(.horizontal, 12)
-            .padding(.top, 7)
-            .padding(.bottom, 4)
+            .padding(.top, 5)
+            .padding(.bottom, 3)
 
             Divider()
                 .overlay(.white.opacity(0.08))
@@ -123,9 +123,9 @@ struct FilmstripView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(.white.opacity(0.55))
                             .padding(.horizontal, 16)
-                            .frame(height: 60)
+                            .frame(height: 54)
                     } else {
-                        LazyHStack(spacing: 8) {
+                        LazyHStack(spacing: 7) {
                             ForEach(items, id: \.asset.id) { item in
                                 FilmstripThumbnailCell(
                                     asset: item.asset,
@@ -147,8 +147,8 @@ struct FilmstripView: View {
                                 }
                             }
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
                     }
                 }
                 .onChange(of: viewModel.selectedIndex) { _, newIndex in
@@ -158,7 +158,7 @@ struct FilmstripView: View {
                     scrollToSelection(index: viewModel.selectedIndex, proxy: proxy, animated: false)
                 }
             }
-            .frame(height: 74)
+            .frame(height: 64)
         }
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
@@ -166,8 +166,7 @@ struct FilmstripView: View {
                 .strokeBorder(.white.opacity(0.14), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.45), radius: 18, y: 6)
-        .padding(.horizontal, 18)
-        .padding(.bottom, 14)
+        .padding(.horizontal, 14)
     }
 
     private var emptyFilterMessage: String {
@@ -289,7 +288,7 @@ private struct FilmstripThumbnailCell: View {
                 Image(decorative: thumbnail, scale: 1.0, orientation: .up)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: 88, height: 60)
+                    .frame(width: 82, height: 54)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             } else {
                 Image(systemName: "photo")
@@ -434,7 +433,7 @@ private struct FilmstripThumbnailCell: View {
                 .allowsHitTesting(false)
             }
         }
-        .frame(width: 88, height: 60)
+        .frame(width: 82, height: 54)
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(borderColor, lineWidth: isSelected ? 2.5 : ((isLoadingAI || flag != .unflagged) ? 1.6 : 0.75))
