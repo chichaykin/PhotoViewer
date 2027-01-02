@@ -70,27 +70,15 @@ struct AICoachCardView: View {
             }
 
             // Action / Loading / Critique body
-            if viewModel.isLoadingAICoach {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(Self.aiAccent)
-                    Text(s.aiCoachAnalyzingText)
-                        .font(.system(size: 11.2))
-                        .foregroundStyle(.white.opacity(0.84))
-                    Spacer(minLength: 0)
-                    Button(s.aiCoachCancelButton) {
+            if let progress = viewModel.currentAICoachProgress {
+                AICoachProgressView(
+                    progress: progress,
+                    accent: Self.aiAccent,
+                    strings: s,
+                    onCancel: {
                         viewModel.cancelAICoachRequest()
                     }
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.78))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(.white.opacity(0.1), in: Capsule())
-                    .buttonStyle(.plain)
-                    .help(s.aiCoachCancelHelp)
-                }
-                .padding(.vertical, 4)
+                )
             } else if let critique = viewModel.currentAICritique {
                 critiqueContent(critique, strings: s)
             } else {
@@ -332,6 +320,143 @@ struct AICoachCardView: View {
                 .foregroundStyle(.white.opacity(0.4))
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
+    }
+}
+
+struct AISpinnerRing: View {
+    var size: CGFloat = 12
+    var lineWidth: CGFloat = 1.8
+    var color: Color = .white
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let angle = context.date.timeIntervalSinceReferenceDate
+                .truncatingRemainder(dividingBy: 0.9) / 0.9 * 360.0
+            ZStack {
+                Circle()
+                    .stroke(color.opacity(0.24), lineWidth: lineWidth)
+                Circle()
+                    .trim(from: 0.0, to: 0.68)
+                    .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(angle))
+            }
+            .frame(width: size, height: size)
+        }
+    }
+}
+
+private struct AICoachProgressView: View {
+    let progress: AICoachRequestProgress
+    let accent: Color
+    let strings: AppStrings
+    let onCancel: () -> Void
+
+    private static func formatElapsed(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds.rounded(.down)))
+        let minutes = total / 60
+        let secs = total % 60
+        return String(format: "%d:%02d", minutes, secs)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) {
+                AISpinnerRing(size: 13, lineWidth: 2, color: accent)
+
+                Text(strings.aiCoachStageLabel(progress.stage))
+                    .font(.system(size: 11.1, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+
+                Spacer(minLength: 4)
+
+                TimelineView(.periodic(from: progress.startedAt, by: 0.5)) { context in
+                    let elapsed = max(0, context.date.timeIntervalSince(progress.startedAt))
+                    Text(Self.formatElapsed(elapsed))
+                        .font(.system(size: 10.2, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.58))
+                }
+
+                Button(strings.aiCoachCancelButton, action: onCancel)
+                    .font(.system(size: 10.2, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.82))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(.white.opacity(0.11), in: Capsule())
+                    .buttonStyle(.plain)
+                    .help(strings.aiCoachCancelHelp)
+            }
+
+            TimelineView(.animation) { context in
+                let elapsed = max(0, context.date.timeIntervalSince(progress.startedAt))
+                let fraction = AICoachProgressMath.estimatedFraction(
+                    stage: progress.stage,
+                    elapsedSeconds: elapsed
+                )
+                let shimmerPhase = context.date.timeIntervalSinceReferenceDate
+                    .truncatingRemainder(dividingBy: 1.4) / 1.4
+
+                GeometryReader { geo in
+                    let trackWidth = max(1, geo.size.width)
+                    let fillWidth = max(10, trackWidth * fraction)
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(.white.opacity(0.12))
+
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.56, green: 0.42, blue: 0.98),
+                                        Color(red: 0.34, green: 0.58, blue: 1.0)
+                                    ],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(width: fillWidth)
+                            .overlay(
+                                LinearGradient(
+                                    colors: [.clear, .white.opacity(0.45), .clear],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(width: 44)
+                                .offset(x: -44 + (fillWidth + 88) * shimmerPhase)
+                            )
+                            .clipShape(Capsule())
+                    }
+                }
+                .frame(height: 5)
+            }
+
+            HStack(spacing: 6) {
+                Text(progress.providerLabel)
+                    .font(.system(size: 9.2, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                TimelineView(.periodic(from: progress.startedAt, by: 0.5)) { context in
+                    let elapsed = max(0, context.date.timeIntervalSince(progress.startedAt))
+                    let fraction = AICoachProgressMath.estimatedFraction(
+                        stage: progress.stage,
+                        elapsedSeconds: elapsed
+                    )
+                    Text("\(Int((fraction * 100).rounded()))%")
+                        .font(.system(size: 9.4, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(accent.opacity(0.95))
+                }
+            }
+
+            Text(strings.aiCoachBackgroundHint)
+                .font(.system(size: 9.8))
+                .foregroundStyle(.white.opacity(0.5))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 2)
     }
 }
 

@@ -287,6 +287,31 @@ struct AppStrings: Sendable {
         t("Настроить провайдер AI: Google Gemini API или локальный Ollama / OpenAI URL", "Configure AI provider: Google Gemini API or local Ollama / OpenAI URL")
     }
     var aiCoachAnalyzingText: String { t("AI анализирует композицию и свет…", "AI is analyzing composition & light…") }
+    func aiCoachStageLabel(_ stage: AICoachProgressStage) -> String {
+        switch stage {
+        case .preparing:
+            return t("Подготовка кадра для AI…", "Preparing photo for AI…")
+        case .analyzing:
+            return aiCoachAnalyzingText
+        case .saving:
+            return t("Сохранение рекомендаций…", "Saving recommendations…")
+        }
+    }
+    var aiCoachBackgroundHint: String {
+        t("Можно листать фото — анализ продолжится в фоне", "You can browse other photos — analysis continues in background")
+    }
+    var aiCoachFilmstripAnalyzingTooltip: String {
+        t("Идёт AI-анализ…", "AI analysis in progress…")
+    }
+    var aiCoachFilmstripAvailableTooltip: String {
+        t("Доступна рекомендация AI-тренера", "AI Coach recommendation available")
+    }
+    func aiCoachActiveProgressHelp(count: Int) -> String {
+        if count == 1 {
+            return t("Идёт AI-анализ 1 кадра — нажмите, чтобы перейти к нему", "AI is analyzing 1 photo — click to jump to it")
+        }
+        return t("Идёт AI-анализ кадров: \(count) — нажмите, чтобы перейти", "AI is analyzing \(count) photos — click to jump")
+    }
     var aiCoachStrengthsHeader: String { t("Что получилось хорошо", "What works well") }
     var aiCoachImprovementsHeader: String { t("Композиция и свет — что улучшить", "Composition & light improvements") }
     var aiCoachNextTimeHeader: String { t("На следующей съёмке", "Next time you shoot") }

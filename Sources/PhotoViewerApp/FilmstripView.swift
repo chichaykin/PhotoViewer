@@ -135,6 +135,8 @@ struct FilmstripView: View {
                                     flag: viewModel.flag(for: item.asset),
                                     isEdited: viewModel.hasEdits(for: item.asset),
                                     hasAICritique: viewModel.hasAICritique(for: item.asset),
+                                    isLoadingAI: viewModel.isLoadingAICoach(for: item.asset),
+                                    strings: s,
                                     loadThumbnail: {
                                         await viewModel.thumbnail(for: item.asset)
                                     }
@@ -223,6 +225,8 @@ private struct FilmstripThumbnailCell: View {
     let flag: CullingFlag
     let isEdited: Bool
     let hasAICritique: Bool
+    let isLoadingAI: Bool
+    let strings: AppStrings
     let loadThumbnail: () async -> CGImage?
 
     @State private var thumbnail: CGImage?
@@ -243,6 +247,9 @@ private struct FilmstripThumbnailCell: View {
         if isSelected {
             return .accentColor
         }
+        if isLoadingAI {
+            return Color(red: 0.62, green: 0.48, blue: 1.0).opacity(0.9)
+        }
         switch flag {
         case .pick:
             return Color(red: 0.22, green: 0.85, blue: 0.48).opacity(0.75)
@@ -253,9 +260,22 @@ private struct FilmstripThumbnailCell: View {
         }
     }
 
+    private var tooltipText: String {
+        if isLoadingAI {
+            return "\(asset.displayName) — \(strings.aiCoachFilmstripAnalyzingTooltip)"
+        }
+        if hasAICritique {
+            return "\(asset.displayName) — \(strings.aiCoachFilmstripAvailableTooltip)"
+        }
+        return asset.displayName
+    }
+
     private var cellOpacity: Double {
         if isSelected {
             return flag == .reject ? 0.85 : 1.0
+        }
+        if isLoadingAI {
+            return flag == .reject ? 0.9 : 1.0
         }
         return flag == .reject ? 0.42 : 0.78
     }
@@ -309,11 +329,11 @@ private struct FilmstripThumbnailCell: View {
                 Spacer(minLength: 0)
             }
 
-            if isEdited || hasAICritique || asset.isPairedRawAndJpeg || asset.primaryKind == .raw {
+            if isEdited || hasAICritique || isLoadingAI || asset.isPairedRawAndJpeg || asset.primaryKind == .raw {
                 VStack {
                     Spacer(minLength: 0)
                     HStack(spacing: 4) {
-                        if isEdited || hasAICritique {
+                        if isEdited || hasAICritique || isLoadingAI {
                             HStack(spacing: 3) {
                                 if isEdited {
                                     Image(systemName: "crop.rotate")
@@ -322,12 +342,50 @@ private struct FilmstripThumbnailCell: View {
                                         .padding(3)
                                         .background(Color.accentColor.opacity(0.9), in: Circle())
                                 }
-                                if hasAICritique {
+                                if isLoadingAI {
+                                    HStack(spacing: 3) {
+                                        AISpinnerRing(size: 8.5, lineWidth: 1.5, color: .white)
+                                        Text("AI")
+                                            .font(.system(size: 8, weight: .bold, design: .rounded))
+                                            .foregroundStyle(.white)
+                                    }
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2.5)
+                                    .background(
+                                        LinearGradient(
+                                            colors: [
+                                                Color(red: 0.56, green: 0.38, blue: 0.98),
+                                                Color(red: 0.32, green: 0.54, blue: 0.98)
+                                            ],
+                                            startPoint: .leading,
+                                            endPoint: .trailing
+                                        ),
+                                        in: Capsule()
+                                    )
+                                    .overlay(
+                                        Capsule().strokeBorder(.white.opacity(0.3), lineWidth: 0.75)
+                                    )
+                                    .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+                                } else if hasAICritique {
                                     Image(systemName: "sparkles")
-                                        .font(.system(size: 8.5, weight: .bold))
+                                        .font(.system(size: 9, weight: .bold))
                                         .foregroundStyle(.white)
-                                        .padding(3)
-                                        .background(Color(red: 0.56, green: 0.42, blue: 0.96).opacity(0.92), in: Circle())
+                                        .frame(width: 17, height: 17)
+                                        .background(
+                                            LinearGradient(
+                                                colors: [
+                                                    Color(red: 0.56, green: 0.38, blue: 0.98),
+                                                    Color(red: 0.34, green: 0.54, blue: 0.98)
+                                                ],
+                                                startPoint: .topLeading,
+                                                endPoint: .bottomTrailing
+                                            ),
+                                            in: Circle()
+                                        )
+                                        .overlay(
+                                            Circle().strokeBorder(.white.opacity(0.35), lineWidth: 0.75)
+                                        )
+                                        .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
                                 }
                             }
                             .padding(4)
@@ -345,17 +403,47 @@ private struct FilmstripThumbnailCell: View {
                     }
                 }
             }
+
+            if isLoadingAI {
+                TimelineView(.animation) { context in
+                    let phase = context.date.timeIntervalSinceReferenceDate
+                        .truncatingRemainder(dividingBy: 1.2) / 1.2
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        GeometryReader { geo in
+                            let w = max(1, geo.size.width)
+                            ZStack(alignment: .leading) {
+                                Rectangle().fill(.black.opacity(0.45))
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.56, green: 0.38, blue: 0.98),
+                                        Color(red: 0.34, green: 0.62, blue: 1.0),
+                                        Color(red: 0.56, green: 0.38, blue: 0.98)
+                                    ],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(width: w * 0.48)
+                                .offset(x: -w * 0.48 + w * 1.48 * phase)
+                            }
+                        }
+                        .frame(height: 2.5)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .allowsHitTesting(false)
+            }
         }
         .frame(width: 88, height: 60)
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(borderColor, lineWidth: isSelected ? 2.5 : (flag == .unflagged ? 0.75 : 1.5))
+                .strokeBorder(borderColor, lineWidth: isSelected ? 2.5 : ((isLoadingAI || flag != .unflagged) ? 1.6 : 0.75))
         )
         .opacity(cellOpacity)
         .scaleEffect(isSelected ? 1.03 : 1.0)
         .animation(.easeOut(duration: 0.14), value: isSelected)
         .contentShape(Rectangle())
-        .help(asset.displayName)
+        .help(tooltipText)
         .task(id: "\(asset.id)#\(revision)") {
             thumbnail = await loadThumbnail()
         }

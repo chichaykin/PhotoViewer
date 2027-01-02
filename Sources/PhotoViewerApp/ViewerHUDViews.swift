@@ -74,6 +74,28 @@ struct TopHUDBar: View {
                     }
                 }
 
+                if viewModel.activeAICoachCount > 0 {
+                    Button {
+                        viewModel.selectFirstAnalyzingAIAsset()
+                    } label: {
+                        HStack(spacing: 5) {
+                            AISpinnerRing(size: 10, lineWidth: 1.6, color: Color(red: 0.80, green: 0.70, blue: 1.0))
+                            Text(viewModel.activeAICoachCount == 1 ? "AI" : "AI ×\(viewModel.activeAICoachCount)")
+                                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(.white.opacity(0.95))
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3.5)
+                        .background(Color(red: 0.56, green: 0.40, blue: 0.96).opacity(0.28), in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color(red: 0.66, green: 0.52, blue: 1.0).opacity(0.55), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help(s.aiCoachActiveProgressHelp(count: viewModel.activeAICoachCount))
+                }
+
                 if let dimensions = viewModel.dimensionsText {
                     Text(dimensions)
                         .font(.system(size: 11.5, design: .monospaced))

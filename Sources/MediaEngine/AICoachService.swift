@@ -132,8 +132,10 @@ public enum AICoachService {
         settings: AICoachSettings,
         credentials: AICoachCredentials,
         skillLevel: CoachSkillLevel,
-        language: ResolvedLanguage
+        language: ResolvedLanguage,
+        onStageChange: (@Sendable (AICoachProgressStage) -> Void)? = nil
     ) async throws -> AICoachCritique {
+        onStageChange?(.preparing)
         guard let jpegData = encodeResizedJPEG(from: cgImage, maxDimension: maxUploadEdge, quality: uploadJPEGQuality) else {
             throw AICoachServiceError.imageEncodingFailed
         }
@@ -146,6 +148,7 @@ public enum AICoachService {
             language: language
         )
 
+        onStageChange?(.analyzing)
         switch settings.provider {
         case .gemini:
             guard let apiKey = AICoachCredentialsStore.effectiveGeminiAPIKey(credentials: credentials) else {

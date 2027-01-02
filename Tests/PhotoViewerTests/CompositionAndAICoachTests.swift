@@ -481,4 +481,28 @@ final class CompositionAndAICoachTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: pairArtifact.path), "Pair artifact must be removed")
         XCTAssertFalse(fm.fileExists(atPath: standaloneArtifact.path), "Prior standalone JPEG artifact must also be removed")
     }
+
+    func testAICoachProgressMathAdvancesMonotonicallyAcrossStages() {
+        let prepNeg = AICoachProgressMath.estimatedFraction(stage: .preparing, elapsedSeconds: -5)
+        let prepNaN = AICoachProgressMath.estimatedFraction(stage: .preparing, elapsedSeconds: .nan)
+        let prep0 = AICoachProgressMath.estimatedFraction(stage: .preparing, elapsedSeconds: 0)
+        let prep1 = AICoachProgressMath.estimatedFraction(stage: .preparing, elapsedSeconds: 1)
+        let analyzing0 = AICoachProgressMath.estimatedFraction(stage: .analyzing, elapsedSeconds: 0)
+        let analyzing10 = AICoachProgressMath.estimatedFraction(stage: .analyzing, elapsedSeconds: 10)
+        let analyzing30 = AICoachProgressMath.estimatedFraction(stage: .analyzing, elapsedSeconds: 30)
+        let analyzingHuge = AICoachProgressMath.estimatedFraction(stage: .analyzing, elapsedSeconds: 600)
+        let saving = AICoachProgressMath.estimatedFraction(stage: .saving, elapsedSeconds: 12)
+
+        XCTAssertLessThan(AICoachProgressStage.preparing, .analyzing)
+        XCTAssertLessThan(AICoachProgressStage.analyzing, .saving)
+        XCTAssertEqual(prepNeg, prep0, accuracy: 0.0001)
+        XCTAssertEqual(prepNaN, prep0, accuracy: 0.0001)
+        XCTAssertLessThan(prep0, prep1)
+        XCTAssertLessThanOrEqual(prep1, analyzing0)
+        XCTAssertLessThan(analyzing0, analyzing10)
+        XCTAssertLessThan(analyzing10, analyzing30)
+        XCTAssertLessThanOrEqual(analyzingHuge, 0.92)
+        XCTAssertGreaterThan(saving, analyzingHuge)
+        XCTAssertLessThanOrEqual(saving, 0.96)
+    }
 }

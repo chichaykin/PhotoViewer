@@ -149,6 +149,41 @@ public struct StoredAICoachCritique: Sendable, Codable, Hashable {
     }
 }
 
+public enum AICoachProgressStage: String, Sendable, Hashable, Comparable {
+    case preparing
+    case analyzing
+    case saving
+
+    private var sortOrder: Int {
+        switch self {
+        case .preparing: return 0
+        case .analyzing: return 1
+        case .saving: return 2
+        }
+    }
+
+    public static func < (lhs: AICoachProgressStage, rhs: AICoachProgressStage) -> Bool {
+        lhs.sortOrder < rhs.sortOrder
+    }
+}
+
+public enum AICoachProgressMath {
+    public static func estimatedFraction(
+        stage: AICoachProgressStage,
+        elapsedSeconds: TimeInterval
+    ) -> Double {
+        let t = max(0, elapsedSeconds.isFinite ? elapsedSeconds : 0)
+        switch stage {
+        case .preparing:
+            return min(0.18, 0.08 + t * 0.05)
+        case .analyzing:
+            return min(0.92, 0.18 + 0.74 * (1.0 - exp(-t / 10.0)))
+        case .saving:
+            return 0.96
+        }
+    }
+}
+
 public enum AICoachPromptBuilder {
     public static func buildPrompts(
         metadata: PhotoMetadata?,

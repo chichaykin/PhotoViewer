@@ -21,6 +21,13 @@ enum TrashConfirmationKind: String, Identifiable, Equatable, Sendable {
     var id: String { rawValue }
 }
 
+struct AICoachRequestProgress: Equatable, Sendable {
+    let requestID: UUID
+    var stage: AICoachProgressStage
+    let startedAt: Date
+    let providerLabel: String
+}
+
 @MainActor
 @Observable
 final class ViewerViewModel {
@@ -38,8 +45,8 @@ final class ViewerViewModel {
     var aiCoachSettings: AICoachSettings
     var aiCredentials: AICoachCredentials = AICoachCredentials()
     var aiCritiquesByAssetID: [String: AICoachCritique] = [:]
-    var isLoadingAICoach: Bool = false
-    var aiCoachErrorMessage: String?
+    var aiCoachProgressByAssetID: [String: AICoachRequestProgress] = [:]
+    var aiCoachErrorsByAssetID: [String: String] = [:]
     var isPreviewingAICrop: Bool = false
     var isShowingAISettingsPopover: Bool = false
     var selectedGenre: SceneGenre = .auto
@@ -99,7 +106,7 @@ final class ViewerViewModel {
     private var visionTask: Task<Void, Never>?
     private var folderScanTask: Task<Void, Never>?
     private var renderEditTask: Task<Void, Never>?
-    private var aiCoachTask: Task<Void, Never>?
+    private var aiCoachTasksByAssetID: [String: Task<Void, Never>] = [:]
     private var toastTask: Task<Void, Never>?
     private var folderMetadataByID: [String: PhotoMetadata] = [:]
     private var folderReportsByID: [String: PhotoCoachReport] = [:]
@@ -461,8 +468,7 @@ final class ViewerViewModel {
         folderScanTask = nil
         renderEditTask?.cancel()
         renderEditTask = nil
-        aiCoachTask?.cancel()
-        aiCoachTask = nil
+        cancelAllAICoachTasks()
 
         isScanningFolder = true
         statusMessage = nil
@@ -503,8 +509,7 @@ final class ViewerViewModel {
                 self.savedEdits.removeAll()
                 self.assetRevisions.removeAll()
                 self.aiCritiquesByAssetID.removeAll()
-                self.isLoadingAICoach = false
-                self.aiCoachErrorMessage = nil
+                self.cancelAllAICoachTasks()
                 self.isPreviewingAICrop = false
                 self.currentRenderedEditedImage = nil
                 self.isEditing = false
@@ -587,7 +592,6 @@ final class ViewerViewModel {
         histogramTask?.cancel()
         visionTask?.cancel()
         renderEditTask?.cancel()
-        aiCoachTask?.cancel()
         currentMetadata = nil
         currentHistogramResult = nil
         currentVisionResult = nil
@@ -597,8 +601,6 @@ final class ViewerViewModel {
         isDraggingStraighten = false
         isLoadingHistogram = false
         isLoadingVision = false
-        isLoadingAICoach = false
-        aiCoachErrorMessage = nil
         isPreviewingAICrop = false
 
         let asset = assets[clamped]
@@ -905,6 +907,12 @@ final class ViewerViewModel {
             let trashedAssets = targets.filter { trashedSet.contains($0.id) }
             let idsToRemove = Array(trashedSet)
 
+            for id in trashedSet {
+                aiCoachTasksByAssetID.removeValue(forKey: id)?.cancel()
+                aiCoachProgressByAssetID.removeValue(forKey: id)
+                aiCoachErrorsByAssetID.removeValue(forKey: id)
+            }
+
             await aiCoachStore.removeCritiques(for: trashedAssets)
 
             var storeFolderURLs: [URL] = []
@@ -943,11 +951,7 @@ final class ViewerViewModel {
                 }
 
                 if let previousCurrentID, trashedSet.contains(previousCurrentID) {
-                    aiCoachTask?.cancel()
-                    aiCoachTask = nil
-                    isLoadingAICoach = false
                     isPreviewingAICrop = false
-                    aiCoachErrorMessage = nil
 
                     if isEditing {
                         isEditing = false
@@ -972,8 +976,7 @@ final class ViewerViewModel {
                     folderScanTask = nil
                     renderEditTask?.cancel()
                     renderEditTask = nil
-                    aiCoachTask?.cancel()
-                    aiCoachTask = nil
+                    cancelAllAICoachTasks()
                     currentDecoded = nil
                     currentRenderedEditedImage = nil
                     currentMetadata = nil
@@ -983,10 +986,8 @@ final class ViewerViewModel {
                     isLoadingImage = false
                     isLoadingHistogram = false
                     isLoadingVision = false
-                    isLoadingAICoach = false
                     isDraggingStraighten = false
                     isPreviewingAICrop = false
-                    aiCoachErrorMessage = nil
                     draftEdit = .identity
                     isEditing = false
                     isPeekingOriginal = false
@@ -1644,6 +1645,45 @@ final class ViewerViewModel {
         return aiCritiquesByAssetID[id]
     }
 
+    var currentAICoachProgress: AICoachRequestProgress? {
+        currentAsset.flatMap { aiCoachProgressByAssetID[$0.id] }
+    }
+
+    var isLoadingAICoach: Bool {
+        currentAICoachProgress != nil
+    }
+
+    func isLoadingAICoach(for asset: PhotoAsset) -> Bool {
+        aiCoachProgressByAssetID[asset.id] != nil
+    }
+
+    var activeAICoachCount: Int {
+        aiCoachProgressByAssetID.count
+    }
+
+    func selectFirstAnalyzingAIAsset() {
+        let targetIndex: Int?
+        if let currentID = currentAsset?.id, aiCoachProgressByAssetID[currentID] != nil {
+            targetIndex = selectedIndex
+        } else {
+            targetIndex = assets.firstIndex { aiCoachProgressByAssetID[$0.id] != nil }
+        }
+        guard let targetIndex else { return }
+        if isCleanMode {
+            isCleanMode = false
+        }
+        if !isInspectorVisible {
+            isInspectorVisible = true
+        }
+        if targetIndex != selectedIndex {
+            select(index: targetIndex)
+        }
+    }
+
+    var aiCoachErrorMessage: String? {
+        currentAsset.flatMap { aiCoachErrorsByAssetID[$0.id] }
+    }
+
     func hasAICritique(for asset: PhotoAsset) -> Bool {
         aiCritiquesByAssetID[asset.id] != nil
     }
@@ -1664,7 +1704,7 @@ final class ViewerViewModel {
             UserDefaults.standard.set(data, forKey: Self.aiCoachSettingsDefaultsKey)
         }
         aiCredentials = credentials
-        aiCoachErrorMessage = nil
+        aiCoachErrorsByAssetID.removeAll()
         Task {
             try? await aiCredentialsStore.saveCredentials(credentials)
         }
@@ -1683,35 +1723,45 @@ final class ViewerViewModel {
             exitEditMode(commit: true)
         }
 
-        if !forceRefresh, aiCritiquesByAssetID[asset.id] != nil {
+        if !forceRefresh,
+           aiCritiquesByAssetID[asset.id] != nil || aiCoachProgressByAssetID[asset.id] != nil {
             return
         }
 
         if aiCoachSettings.provider == .gemini,
            AICoachCredentialsStore.effectiveGeminiAPIKey(credentials: aiCredentials) == nil {
-            aiCoachErrorMessage = strings.aiCoachMissingGeminiKeyPrompt
+            aiCoachErrorsByAssetID[asset.id] = strings.aiCoachMissingGeminiKeyPrompt
             isShowingAISettingsPopover = true
             return
         }
 
-        aiCoachTask?.cancel()
-        aiCoachErrorMessage = nil
-        isLoadingAICoach = true
+        aiCoachTasksByAssetID.removeValue(forKey: asset.id)?.cancel()
+        let requestID = UUID()
+        let requestFolderURL = folderURL?.standardizedFileURL
+        let settingsSnapshot = aiCoachSettings
+        aiCoachErrorsByAssetID.removeValue(forKey: asset.id)
+        aiCoachProgressByAssetID[asset.id] = AICoachRequestProgress(
+            requestID: requestID,
+            stage: .preparing,
+            startedAt: Date(),
+            providerLabel: settingsSnapshot.activeProviderLabel
+        )
         isPreviewingAICrop = false
 
         let targetAsset = asset
         let assetID = asset.id
-        let expectedIndex = selectedIndex
         let metadataSnapshot = currentMetadata
         let reportSnapshot = currentCoachReport
         let visionSnapshot = currentVisionResult
-        let settingsSnapshot = aiCoachSettings
         let credentialsSnapshot = aiCredentials
         let skillSnapshot = coachSkillLevel
         let languageSnapshot = resolvedLanguage
 
-        aiCoachTask = Task { [weak self] in
+        aiCoachTasksByAssetID[assetID] = Task { [weak self] in
             guard let self else { return }
+            defer {
+                self.clearAICoachInFlightState(for: assetID, matching: requestID)
+            }
             do {
                 let critique = try await AICoachService.analyze(
                     cgImage: image,
@@ -1721,35 +1771,67 @@ final class ViewerViewModel {
                     settings: settingsSnapshot,
                     credentials: credentialsSnapshot,
                     skillLevel: skillSnapshot,
-                    language: languageSnapshot
+                    language: languageSnapshot,
+                    onStageChange: { [weak self] stage in
+                        Task { @MainActor [weak self] in
+                            guard let self,
+                                  var progress = self.aiCoachProgressByAssetID[assetID],
+                                  progress.requestID == requestID,
+                                  stage > progress.stage else {
+                                return
+                            }
+                            progress.stage = stage
+                            self.aiCoachProgressByAssetID[assetID] = progress
+                        }
+                    }
                 )
-                guard !Task.isCancelled, self.selectedIndex == expectedIndex, self.currentAsset?.id == assetID else {
+                guard !Task.isCancelled,
+                      var progress = self.aiCoachProgressByAssetID[assetID],
+                      progress.requestID == requestID,
+                      self.folderURL?.standardizedFileURL == requestFolderURL,
+                      self.assets.contains(where: { $0.id == assetID }) else {
                     return
                 }
+                progress.stage = .saving
+                self.aiCoachProgressByAssetID[assetID] = progress
                 self.aiCritiquesByAssetID[assetID] = critique
-                self.isLoadingAICoach = false
-                self.aiCoachErrorMessage = nil
-                if critique.suggestedCrop != nil {
+                if self.currentAsset?.id == assetID && critique.suggestedCrop != nil {
                     self.isPreviewingAICrop = true
                 }
                 try? await self.aiCoachStore.saveCritique(critique, for: targetAsset)
+                self.aiCoachErrorsByAssetID.removeValue(forKey: assetID)
             } catch is CancellationError {
-                guard self.selectedIndex == expectedIndex else { return }
-                self.isLoadingAICoach = false
+                return
             } catch {
-                guard !Task.isCancelled, self.selectedIndex == expectedIndex, self.currentAsset?.id == assetID else {
+                guard !Task.isCancelled,
+                      self.aiCoachProgressByAssetID[assetID]?.requestID == requestID,
+                      self.folderURL?.standardizedFileURL == requestFolderURL else {
                     return
                 }
-                self.isLoadingAICoach = false
-                self.aiCoachErrorMessage = error.localizedDescription
+                self.aiCoachErrorsByAssetID[assetID] = error.localizedDescription
             }
         }
     }
 
     func cancelAICoachRequest() {
-        aiCoachTask?.cancel()
-        aiCoachTask = nil
-        isLoadingAICoach = false
+        guard let assetID = currentAsset?.id else { return }
+        aiCoachTasksByAssetID.removeValue(forKey: assetID)?.cancel()
+        aiCoachProgressByAssetID.removeValue(forKey: assetID)
+    }
+
+    private func clearAICoachInFlightState(for assetID: String, matching requestID: UUID) {
+        guard aiCoachProgressByAssetID[assetID]?.requestID == requestID else { return }
+        aiCoachTasksByAssetID.removeValue(forKey: assetID)
+        aiCoachProgressByAssetID.removeValue(forKey: assetID)
+    }
+
+    private func cancelAllAICoachTasks() {
+        for task in aiCoachTasksByAssetID.values {
+            task.cancel()
+        }
+        aiCoachTasksByAssetID.removeAll()
+        aiCoachProgressByAssetID.removeAll()
+        aiCoachErrorsByAssetID.removeAll()
     }
 
     func applyAISuggestedCrop() {
