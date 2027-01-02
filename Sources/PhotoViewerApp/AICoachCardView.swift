@@ -7,6 +7,27 @@ struct AICoachCardView: View {
 
     private static let aiAccent = Color(red: 0.62, green: 0.48, blue: 1.0)
 
+    private static let timestampFormatterRU: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    private static let timestampFormatterEN: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    private func formattedTimestamp(_ date: Date, for language: ResolvedLanguage) -> String {
+        let formatter = language == .russian ? Self.timestampFormatterRU : Self.timestampFormatterEN
+        return formatter.string(from: date)
+    }
+
     var body: some View {
         let s = viewModel.strings
 
@@ -306,7 +327,7 @@ struct AICoachCardView: View {
                 )
             }
 
-            Text(critique.providerDisplayName)
+            Text("\(critique.providerDisplayName) · \(formattedTimestamp(critique.createdAt, for: s.language))")
                 .font(.system(size: 9.2, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.4))
                 .frame(maxWidth: .infinity, alignment: .trailing)

@@ -290,4 +290,195 @@ final class CompositionAndAICoachTests: XCTestCase {
         """.data(using: .utf8)!
         XCTAssertEqual(AICoachModelListParser.parseOpenAIOrOllamaModels(jsonData: ollamaJSON), ["gemma4:12b", "qwen3-vl:4b"])
     }
+
+    func testAICoachStorePersistsLoadsAcrossFoldersAndDoesNotTouchPhotoFolder() async throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("PhotoViewerAICoachStore-\(UUID().uuidString)", isDirectory: true)
+        let shootDir = tempRoot.appendingPathComponent("Shoot", isDirectory: true)
+        let subDir = shootDir.appendingPathComponent("Day1", isDirectory: true)
+        let storeDir = tempRoot.appendingPathComponent("AICoach", isDirectory: true)
+        try fm.createDirectory(at: subDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let soloURL = subDir.appendingPathComponent("IMG_001.JPG")
+        let pairRawURL = subDir.appendingPathComponent("DSC_002.ARW")
+        let pairJpgURL = subDir.appendingPathComponent("DSC_002.JPG")
+        try Data("solo".utf8).write(to: soloURL)
+        try Data("raw".utf8).write(to: pairRawURL)
+        try Data("jpg".utf8).write(to: pairJpgURL)
+
+        let assets = PhotoPairMerger.merge(entries: [
+            FileEntry(url: soloURL, fileSizeBytes: 4),
+            FileEntry(url: pairRawURL, fileSizeBytes: 3),
+            FileEntry(url: pairJpgURL, fileSizeBytes: 3)
+        ])
+        XCTAssertEqual(assets.count, 2)
+        let soloAsset = try XCTUnwrap(assets.first(where: { !$0.isPairedRawAndJpeg }))
+        let pairAsset = try XCTUnwrap(assets.first(where: { $0.isPairedRawAndJpeg }))
+
+        let store = AICoachStore(baseDirectory: storeDir)
+        let timestamp1 = Date(timeIntervalSince1970: 1_767_350_000)
+        let soloCritique = AICoachCritique(
+            headline: "Сильная диагональ",
+            strengths: ["Хороший ритм"],
+            improvements: ["Чуть выровнять горизонт"],
+            nextTimeTip: "Подойдите на шаг ближе",
+            suggestedCrop: AICoachSuggestedCrop(
+                rect: PhotoCoachCore.NormalizedRect(x: 0.05, y: 0.05, width: 0.9, height: 0.85),
+                aspectLabel: "3:2",
+                rationale: "Убирает лишний край"
+            ),
+            providerDisplayName: "Gemini · gemini-3.8-flash",
+            createdAt: timestamp1
+        )
+        let pairCritique = AICoachCritique(
+            headline: "Отличный портретный свет",
+            strengths: ["Чистый фон"],
+            improvements: ["Добавить пространства справа"],
+            nextTimeTip: "Следите за краями кадра",
+            providerDisplayName: "gemma4:12b",
+            createdAt: timestamp1
+        )
+
+        try await store.saveCritique(soloCritique, for: soloAsset)
+        try await store.saveCritique(pairCritique, for: pairAsset)
+
+        // Photo directory must remain completely untouched.
+        let subContents = try fm.contentsOfDirectory(atPath: subDir.path).sorted()
+        XCTAssertEqual(subContents, ["DSC_002.ARW", "DSC_002.JPG", "IMG_001.JPG"])
+
+        // Loading via parent recursive scan returns both critiques.
+        let recursiveLoaded = await store.loadCritiques(for: assets, pruningOrphansIn: shootDir, recursive: true)
+        XCTAssertEqual(recursiveLoaded[soloAsset.id]?.headline, soloCritique.headline)
+        XCTAssertEqual(recursiveLoaded[soloAsset.id]?.suggestedCrop, soloCritique.suggestedCrop)
+        XCTAssertEqual(recursiveLoaded[pairAsset.id], pairCritique)
+
+        // Loading directly from the subdirectory (non-recursive) also returns both critiques.
+        let directLoaded = await store.loadCritiques(for: assets, pruningOrphansIn: subDir, recursive: false)
+        XCTAssertEqual(directLoaded[soloAsset.id], soloCritique)
+        XCTAssertEqual(directLoaded[pairAsset.id], pairCritique)
+
+        // Overwriting with a refreshed critique updates persisted content.
+        let refreshed = AICoachCritique(
+            headline: "Обновлённый разбор",
+            strengths: ["Мягкие тени"],
+            improvements: [],
+            nextTimeTip: "Попробуйте 85 мм",
+            providerDisplayName: "Gemini · gemini-3.8-flash",
+            createdAt: timestamp1.addingTimeInterval(60)
+        )
+        try await store.saveCritique(refreshed, for: soloAsset)
+        let reloadedSolo = await store.loadCritique(for: soloAsset)
+        XCTAssertEqual(reloadedSolo, refreshed)
+
+        // Removing critiques deletes artifact files from disk.
+        let soloArtifact = await store.artifactURL(forAssetID: soloAsset.id)
+        let pairArtifact = await store.artifactURL(forAssetID: pairAsset.id)
+        XCTAssertTrue(fm.fileExists(atPath: soloArtifact.path))
+        XCTAssertTrue(fm.fileExists(atPath: pairArtifact.path))
+
+        await store.removeCritiques(for: [soloAsset.id, pairAsset.id])
+        XCTAssertFalse(fm.fileExists(atPath: soloArtifact.path))
+        XCTAssertFalse(fm.fileExists(atPath: pairArtifact.path))
+        let afterRemove = await store.loadCritique(for: soloAsset)
+        XCTAssertNil(afterRemove)
+    }
+
+    func testAICoachStorePrunesOrphanedArtifactsWithinScannedScopeOnly() async throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("PhotoViewerAICoachPrune-\(UUID().uuidString)", isDirectory: true)
+        let shootDir = tempRoot.appendingPathComponent("Shoot", isDirectory: true)
+        let subA = shootDir.appendingPathComponent("SubA", isDirectory: true)
+        let subB = shootDir.appendingPathComponent("SubB", isDirectory: true)
+        let otherDir = tempRoot.appendingPathComponent("Other", isDirectory: true)
+        let storeDir = tempRoot.appendingPathComponent("AICoach", isDirectory: true)
+        try fm.createDirectory(at: subA, withIntermediateDirectories: true)
+        try fm.createDirectory(at: subB, withIntermediateDirectories: true)
+        try fm.createDirectory(at: otherDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let fileA = subA.appendingPathComponent("a.jpg")
+        let fileB = subB.appendingPathComponent("b.jpg")
+        let fileC = otherDir.appendingPathComponent("c.jpg")
+        try Data("a".utf8).write(to: fileA)
+        try Data("b".utf8).write(to: fileB)
+        try Data("c".utf8).write(to: fileC)
+
+        let assetA = try XCTUnwrap(PhotoPairMerger.standaloneAsset(for: FileEntry(url: fileA, fileSizeBytes: 1)))
+        let assetB = try XCTUnwrap(PhotoPairMerger.standaloneAsset(for: FileEntry(url: fileB, fileSizeBytes: 1)))
+        let assetC = try XCTUnwrap(PhotoPairMerger.standaloneAsset(for: FileEntry(url: fileC, fileSizeBytes: 1)))
+
+        let store = AICoachStore(baseDirectory: storeDir)
+        let baseDate = Date(timeIntervalSince1970: 1_767_350_100)
+        let critiqueA = AICoachCritique(headline: "A", strengths: [], improvements: [], nextTimeTip: "", providerDisplayName: "test", createdAt: baseDate)
+        let critiqueB = AICoachCritique(headline: "B", strengths: [], improvements: [], nextTimeTip: "", providerDisplayName: "test", createdAt: baseDate)
+        let critiqueC = AICoachCritique(headline: "C", strengths: [], improvements: [], nextTimeTip: "", providerDisplayName: "test", createdAt: baseDate)
+
+        try await store.saveCritique(critiqueA, for: assetA)
+        try await store.saveCritique(critiqueB, for: assetB)
+        try await store.saveCritique(critiqueC, for: assetC)
+
+        let artifactA = await store.artifactURL(forAssetID: assetA.id)
+        let artifactB = await store.artifactURL(forAssetID: assetB.id)
+        let artifactC = await store.artifactURL(forAssetID: assetC.id)
+
+        // Simulate external deletion of a.jpg and b.jpg (keeping c.jpg outside Shoot).
+        try fm.removeItem(at: fileA)
+        try fm.removeItem(at: fileB)
+
+        // Non-recursive scan of Shoot must NOT prune artifacts inside SubA or SubB.
+        _ = await store.loadCritiques(for: [], pruningOrphansIn: shootDir, recursive: false)
+        XCTAssertTrue(fm.fileExists(atPath: artifactA.path))
+        XCTAssertTrue(fm.fileExists(atPath: artifactB.path))
+        XCTAssertTrue(fm.fileExists(atPath: artifactC.path))
+
+        // Restore b.jpg so only a.jpg is orphaned inside Shoot.
+        try Data("b".utf8).write(to: fileB)
+        try fm.removeItem(at: fileC) // Also delete c.jpg outside Shoot to verify scope guard.
+
+        let loaded = await store.loadCritiques(for: [assetB], pruningOrphansIn: shootDir, recursive: true)
+        XCTAssertEqual(loaded[assetB.id], critiqueB)
+        XCTAssertFalse(fm.fileExists(atPath: artifactA.path), "Orphan inside recursive scan scope should be pruned")
+        XCTAssertTrue(fm.fileExists(atPath: artifactB.path), "Existing asset artifact must be preserved")
+        XCTAssertTrue(fm.fileExists(atPath: artifactC.path), "Artifact outside scanned folder scope must not be touched")
+    }
+
+    func testAICoachStoreRemoveCritiquesForPairAssetAlsoRemovesPriorStandaloneArtifact() async throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("PhotoViewerAICoachPairCleanup-\(UUID().uuidString)", isDirectory: true)
+        let shootDir = tempRoot.appendingPathComponent("Shoot", isDirectory: true)
+        let storeDir = tempRoot.appendingPathComponent("AICoach", isDirectory: true)
+        try fm.createDirectory(at: shootDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let jpgURL = shootDir.appendingPathComponent("DSC_009.JPG")
+        let rawURL = shootDir.appendingPathComponent("DSC_009.ARW")
+        try Data("jpg".utf8).write(to: jpgURL)
+        try Data("raw".utf8).write(to: rawURL)
+
+        let standaloneJpeg = try XCTUnwrap(PhotoPairMerger.standaloneAsset(for: FileEntry(url: jpgURL, fileSizeBytes: 3)))
+        let pairedAssets = PhotoPairMerger.merge(entries: [
+            FileEntry(url: jpgURL, fileSizeBytes: 3),
+            FileEntry(url: rawURL, fileSizeBytes: 3)
+        ])
+        XCTAssertEqual(pairedAssets.count, 1)
+        let pairAsset = pairedAssets[0]
+
+        let store = AICoachStore(baseDirectory: storeDir)
+        let baseDate = Date(timeIntervalSince1970: 1_767_350_200)
+        let standaloneCritique = AICoachCritique(headline: "Solo", strengths: [], improvements: [], nextTimeTip: "", providerDisplayName: "test", createdAt: baseDate)
+        let pairCritique = AICoachCritique(headline: "Pair", strengths: [], improvements: [], nextTimeTip: "", providerDisplayName: "test", createdAt: baseDate)
+
+        try await store.saveCritique(standaloneCritique, for: standaloneJpeg)
+        try await store.saveCritique(pairCritique, for: pairAsset)
+
+        let standaloneArtifact = await store.artifactURL(forAssetID: standaloneJpeg.id)
+        let pairArtifact = await store.artifactURL(forAssetID: pairAsset.id)
+        XCTAssertTrue(fm.fileExists(atPath: standaloneArtifact.path))
+        XCTAssertTrue(fm.fileExists(atPath: pairArtifact.path))
+
+        await store.removeCritiques(for: [pairAsset])
+        XCTAssertFalse(fm.fileExists(atPath: pairArtifact.path), "Pair artifact must be removed")
+        XCTAssertFalse(fm.fileExists(atPath: standaloneArtifact.path), "Prior standalone JPEG artifact must also be removed")
+    }
 }

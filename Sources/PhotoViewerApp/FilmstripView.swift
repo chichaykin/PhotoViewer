@@ -134,6 +134,7 @@ struct FilmstripView: View {
                                     severity: viewModel.folderSeverities[item.asset.id],
                                     flag: viewModel.flag(for: item.asset),
                                     isEdited: viewModel.hasEdits(for: item.asset),
+                                    hasAICritique: viewModel.hasAICritique(for: item.asset),
                                     loadThumbnail: {
                                         await viewModel.thumbnail(for: item.asset)
                                     }
@@ -221,6 +222,7 @@ private struct FilmstripThumbnailCell: View {
     let severity: FindingSeverity?
     let flag: CullingFlag
     let isEdited: Bool
+    let hasAICritique: Bool
     let loadThumbnail: () async -> CGImage?
 
     @State private var thumbnail: CGImage?
@@ -307,17 +309,28 @@ private struct FilmstripThumbnailCell: View {
                 Spacer(minLength: 0)
             }
 
-            if isEdited || asset.isPairedRawAndJpeg || asset.primaryKind == .raw {
+            if isEdited || hasAICritique || asset.isPairedRawAndJpeg || asset.primaryKind == .raw {
                 VStack {
                     Spacer(minLength: 0)
                     HStack(spacing: 4) {
-                        if isEdited {
-                            Image(systemName: "crop.rotate")
-                                .font(.system(size: 8.5, weight: .bold))
-                                .foregroundStyle(.white)
-                                .padding(3)
-                                .background(Color.accentColor.opacity(0.9), in: Circle())
-                                .padding(4)
+                        if isEdited || hasAICritique {
+                            HStack(spacing: 3) {
+                                if isEdited {
+                                    Image(systemName: "crop.rotate")
+                                        .font(.system(size: 8.5, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .padding(3)
+                                        .background(Color.accentColor.opacity(0.9), in: Circle())
+                                }
+                                if hasAICritique {
+                                    Image(systemName: "sparkles")
+                                        .font(.system(size: 8.5, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .padding(3)
+                                        .background(Color(red: 0.56, green: 0.42, blue: 0.96).opacity(0.92), in: Circle())
+                                }
+                            }
+                            .padding(4)
                         }
                         Spacer(minLength: 0)
                         if asset.isPairedRawAndJpeg || asset.primaryKind == .raw {

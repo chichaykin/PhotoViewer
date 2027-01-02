@@ -1,3 +1,4 @@
+import AppKit
 import PhotoCoachCore
 import SwiftUI
 
@@ -343,9 +344,7 @@ struct WelcomeEmptyView: View {
         ZStack(alignment: .topTrailing) {
             VStack(spacing: 24) {
                 VStack(spacing: 10) {
-                    Image(systemName: "camera.aperture")
-                        .font(.system(size: 52, weight: .light))
-                        .foregroundStyle(.white.opacity(0.85))
+                    AppBrandIconView()
 
                     Text("PhotoViewer")
                         .font(.system(size: 28, weight: .semibold))
@@ -407,6 +406,26 @@ struct WelcomeEmptyView: View {
                 .padding(18)
         }
         .background(Color.black)
+    }
+}
+
+private struct AppBrandIconView: View {
+    private static let bundledIcon: NSImage? = Bundle.main
+        .url(forResource: "AppIcon", withExtension: "icns")
+        .flatMap { NSImage(contentsOf: $0) }
+
+    var body: some View {
+        if let icon = Self.bundledIcon {
+            Image(nsImage: icon)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 96, height: 96)
+        } else {
+            Image(systemName: "camera.aperture")
+                .font(.system(size: 52, weight: .light))
+                .foregroundStyle(.white.opacity(0.85))
+        }
     }
 }
 

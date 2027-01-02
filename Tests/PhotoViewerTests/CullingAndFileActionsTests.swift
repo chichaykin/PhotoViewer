@@ -108,4 +108,30 @@ final class CullingAndFileActionsTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: rawURL.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: jpgURL.path))
     }
+
+    func testRemovingLastAssetDeletesEmptyStoreFilesAndDoesNotCreateMissingOnes() async throws {
+        let fm = FileManager.default
+        let editsDir = tempRoot.appendingPathComponent("Edits", isDirectory: true)
+        let cullingStore = CullingStore(baseDirectory: storeDir)
+        let editStore = EditStore(baseDirectory: editsDir)
+
+        // Removing from a folder with no persisted files must not create empty JSON files.
+        _ = try await cullingStore.removeAssets(["missing-1"], in: photoDir)
+        _ = try await editStore.removeAssets(["missing-1"], in: photoDir)
+        let emptySessions = (try? fm.contentsOfDirectory(atPath: storeDir.path)) ?? []
+        let emptyEdits = (try? fm.contentsOfDirectory(atPath: editsDir.path)) ?? []
+        XCTAssertTrue(emptySessions.isEmpty)
+        XCTAssertTrue(emptyEdits.isEmpty)
+
+        // Persist one entry in each store, then remove it -> empty JSON files must be deleted.
+        _ = try await cullingStore.setFlag(.pick, for: "asset-1", in: photoDir)
+        _ = try await editStore.setEdit(PhotoEditParams(quarterTurnsClockwise: 1), for: "asset-1", in: photoDir)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: storeDir.path).count, 1)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: editsDir.path).count, 1)
+
+        _ = try await cullingStore.removeAssets(["asset-1"], in: photoDir)
+        _ = try await editStore.removeAssets(["asset-1"], in: photoDir)
+        XCTAssertTrue(try fm.contentsOfDirectory(atPath: storeDir.path).isEmpty)
+        XCTAssertTrue(try fm.contentsOfDirectory(atPath: editsDir.path).isEmpty)
+    }
 }

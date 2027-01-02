@@ -166,13 +166,13 @@ struct PhotoViewerApp: App {
                     viewModel.requestTrashCurrent()
                 }
                 .keyboardShortcut(.delete, modifiers: .command)
-                .disabled(!viewModel.hasAssets)
+                .disabled(!viewModel.hasAssets || viewModel.activeTrashConfirmation != nil || viewModel.isSessionSummaryPresented)
 
                 Button(s.menuTrashRejects) {
                     viewModel.requestTrashRejected()
                 }
                 .keyboardShortcut(.delete, modifiers: [.command, .shift])
-                .disabled(viewModel.rejectsCount == 0)
+                .disabled(viewModel.rejectsCount == 0 || viewModel.activeTrashConfirmation != nil || viewModel.isSessionSummaryPresented)
             }
         }
     }
@@ -186,115 +186,82 @@ private struct ViewerRootView: View {
     var body: some View {
         let s = viewModel.strings
 
-        ZStack {
-            Color.black.ignoresSafeArea()
+        Group {
+            ZStack {
+                Color.black.ignoresSafeArea()
 
-            if viewModel.hasAssets {
-                PhotoCanvasView(viewModel: viewModel)
+                if viewModel.hasAssets {
+                    PhotoCanvasView(viewModel: viewModel)
 
-                VStack(spacing: 0) {
-                    if !viewModel.isCleanMode {
-                        TopHUDBar(viewModel: viewModel)
+                    VStack(spacing: 0) {
+                        if !viewModel.isCleanMode {
+                            TopHUDBar(viewModel: viewModel)
+                                .transition(.move(edge: .top).combined(with: .opacity))
+                        }
+
+                        if let toast = viewModel.activeToast {
+                            ToastBannerView(
+                                toast: toast,
+                                strings: s,
+                                onReveal: { url in
+                                    viewModel.revealInFinder(url)
+                                },
+                                onDismiss: {
+                                    viewModel.dismissToast()
+                                }
+                            )
+                            .padding(.top, 10)
                             .transition(.move(edge: .top).combined(with: .opacity))
-                    }
+                        }
 
-                    if let toast = viewModel.activeToast {
-                        ToastBannerView(
-                            toast: toast,
-                            strings: s,
-                            onReveal: { url in
-                                viewModel.revealInFinder(url)
-                            },
-                            onDismiss: {
-                                viewModel.dismissToast()
+                        HStack(spacing: 0) {
+                            Spacer(minLength: 0)
+
+                            if !viewModel.isCleanMode && viewModel.isEditing {
+                                EditPanelView(viewModel: viewModel)
+                                    .padding(.trailing, 18)
+                                    .padding(.vertical, 12)
+                                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                            } else if !viewModel.isCleanMode && viewModel.isInspectorVisible {
+                                InspectorPanelView(viewModel: viewModel)
+                                    .padding(.trailing, 18)
+                                    .padding(.vertical, 12)
+                                    .transition(.move(edge: .trailing).combined(with: .opacity))
                             }
-                        )
-                        .padding(.top, 10)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                    }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    HStack(spacing: 0) {
-                        Spacer(minLength: 0)
-
-                        if !viewModel.isCleanMode && viewModel.isEditing {
-                            EditPanelView(viewModel: viewModel)
-                                .padding(.trailing, 18)
-                                .padding(.vertical, 12)
-                                .transition(.move(edge: .trailing).combined(with: .opacity))
-                        } else if !viewModel.isCleanMode && viewModel.isInspectorVisible {
-                            InspectorPanelView(viewModel: viewModel)
-                                .padding(.trailing, 18)
-                                .padding(.vertical, 12)
-                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                        if viewModel.isCleanMode {
+                            CleanModePill(viewModel: viewModel)
+                                .transition(.opacity)
+                        } else if viewModel.isFilmstripVisible {
+                            FilmstripView(viewModel: viewModel)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                    if viewModel.isCleanMode {
-                        CleanModePill(viewModel: viewModel)
-                            .transition(.opacity)
-                    } else if viewModel.isFilmstripVisible {
-                        FilmstripView(viewModel: viewModel)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
+                    .animation(.easeOut(duration: 0.18), value: viewModel.isCleanMode)
+                    .animation(.easeOut(duration: 0.18), value: viewModel.isFilmstripVisible)
+                    .animation(.easeOut(duration: 0.18), value: viewModel.isInspectorVisible)
+                    .animation(.easeOut(duration: 0.18), value: viewModel.isEditing)
+                    .animation(.easeOut(duration: 0.18), value: viewModel.activeToast)
+                } else {
+                    WelcomeEmptyView(viewModel: viewModel)
                 }
-                .animation(.easeOut(duration: 0.18), value: viewModel.isCleanMode)
-                .animation(.easeOut(duration: 0.18), value: viewModel.isFilmstripVisible)
-                .animation(.easeOut(duration: 0.18), value: viewModel.isInspectorVisible)
-                .animation(.easeOut(duration: 0.18), value: viewModel.isEditing)
-                .animation(.easeOut(duration: 0.18), value: viewModel.activeToast)
-            } else {
-                WelcomeEmptyView(viewModel: viewModel)
-            }
 
-            if isDropTargeted {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
-                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .padding(18)
-                    .allowsHitTesting(false)
+                if isDropTargeted {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+                        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .padding(18)
+                        .allowsHitTesting(false)
+                }
+            }
+            .sheet(isPresented: $viewModel.isSessionSummaryPresented) {
+                SessionSummaryView(viewModel: viewModel)
             }
         }
-        .sheet(isPresented: $viewModel.isSessionSummaryPresented) {
-            SessionSummaryView(viewModel: viewModel)
-        }
-        .confirmationDialog(
-            s.dialogTrashRejectsTitle,
-            isPresented: $viewModel.isConfirmTrashRejectsPresented,
-            titleVisibility: .visible
-        ) {
-            Button("\(s.dialogMoveToTrash) (\(viewModel.rejectedFilesTotalCount))", role: .destructive) {
-                viewModel.confirmTrashRejected()
-            }
-            Button(s.dialogCancel, role: .cancel) {}
-        } message: {
-            Text(
-                s.t(
-                    "Будет перемещено кадров: \(viewModel.rejectsCount) (файлов с учётом пар RAW+JPEG: \(viewModel.rejectedFilesTotalCount)). Их можно будет восстановить из Корзины macOS.",
-                    "Photos to trash: \(viewModel.rejectsCount) (files including RAW+JPEG pairs: \(viewModel.rejectedFilesTotalCount)). You can restore them from macOS Trash."
-                )
-            )
-        }
-        .confirmationDialog(
-            s.dialogTrashCurrentTitle,
-            isPresented: $viewModel.isConfirmTrashCurrentPresented,
-            titleVisibility: .visible
-        ) {
-            Button(s.dialogMoveToTrash, role: .destructive) {
-                viewModel.confirmTrashCurrent()
-            }
-            Button(s.dialogCancel, role: .cancel) {}
-        } message: {
-            if let asset = viewModel.currentAsset {
-                Text(
-                    s.t(
-                        "«\(asset.displayName)» (файлов: \(asset.allFileURLs.count)) будет перемещён в Корзину macOS.",
-                        "“\(asset.displayName)” (files: \(asset.allFileURLs.count)) will be moved to macOS Trash."
-                    )
-                )
-            } else {
-                Text(s.t("Кадр будет перемещён в Корзину macOS.", "The photo will be moved to macOS Trash."))
-            }
+        .sheet(item: $viewModel.activeTrashConfirmation) { kind in
+            TrashConfirmationDialogView(kind: kind, viewModel: viewModel)
         }
         .onAppear {
             keyboardMonitor.start(
@@ -341,5 +308,108 @@ private struct ViewerRootView: View {
         if let path = args.first(where: { !$0.hasPrefix("-") && FileManager.default.fileExists(atPath: $0) }) {
             viewModel.open(url: URL(fileURLWithPath: path))
         }
+    }
+}
+
+private struct TrashConfirmationDialogView: View {
+    let kind: TrashConfirmationKind
+    @Bindable var viewModel: ViewerViewModel
+
+    var body: some View {
+        let s = viewModel.strings
+
+        let title: String = {
+            switch kind {
+            case .currentPhoto:
+                return s.dialogTrashCurrentTitle
+            case .rejectedPhotos:
+                return s.dialogTrashRejectsTitle
+            }
+        }()
+
+        let message: String = {
+            switch kind {
+            case .currentPhoto:
+                if let asset = viewModel.currentAsset {
+                    return s.t(
+                        "«\(asset.displayName)» (файлов: \(asset.allFileURLs.count)) будет перемещён в Корзину macOS.",
+                        "“\(asset.displayName)” (files: \(asset.allFileURLs.count)) will be moved to macOS Trash."
+                    )
+                }
+                return s.t("Кадр будет перемещён в Корзину macOS.", "The photo will be moved to macOS Trash.")
+            case .rejectedPhotos:
+                return s.t(
+                    "Будет перемещено кадров: \(viewModel.rejectsCount) (файлов с учётом пар RAW+JPEG: \(viewModel.rejectedFilesTotalCount)). Их можно будет восстановить из Корзины macOS.",
+                    "Photos to trash: \(viewModel.rejectsCount) (files including RAW+JPEG pairs: \(viewModel.rejectedFilesTotalCount)). You can restore them from macOS Trash."
+                )
+            }
+        }()
+
+        let confirmLabel: String = {
+            switch kind {
+            case .currentPhoto:
+                return s.dialogMoveToTrash
+            case .rejectedPhotos:
+                return "\(s.dialogMoveToTrash) (\(viewModel.rejectedFilesTotalCount))"
+            }
+        }()
+
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: "trash.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color(red: 1.0, green: 0.38, blue: 0.34))
+                    .frame(width: 40, height: 40)
+                    .background(
+                        Color(red: 0.90, green: 0.24, blue: 0.22).opacity(0.18),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    )
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text(message)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.white.opacity(0.72))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
+
+                Button {
+                    viewModel.dismissTrashDialog()
+                } label: {
+                    Text(s.dialogCancel)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .keyboardShortcut(.cancelAction)
+                .help(s.dialogCancelHelp)
+
+                Button {
+                    viewModel.confirmTrashDialog(kind)
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(confirmLabel)
+                        Text("↩")
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color(red: 0.90, green: 0.24, blue: 0.22))
+                .controlSize(.large)
+                .keyboardShortcut(.defaultAction)
+                .help(s.dialogMoveToTrashHelp)
+            }
+        }
+        .padding(20)
+        .frame(width: 390)
+        .background(Color(red: 0.11, green: 0.11, blue: 0.12))
     }
 }

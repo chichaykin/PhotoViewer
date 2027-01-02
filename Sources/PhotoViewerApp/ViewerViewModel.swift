@@ -14,6 +14,13 @@ struct ToastNotification: Equatable, Identifiable {
     let revealURL: URL?
 }
 
+enum TrashConfirmationKind: String, Identifiable, Equatable, Sendable {
+    case currentPhoto
+    case rejectedPhotos
+
+    var id: String { rawValue }
+}
+
 @MainActor
 @Observable
 final class ViewerViewModel {
@@ -58,8 +65,8 @@ final class ViewerViewModel {
     var isSessionSummaryPresented: Bool = false
     var filmstripFilter: FilmstripFilter = .all
     var cullingFlags: [String: CullingFlag] = [:]
-    var isConfirmTrashRejectsPresented: Bool = false
-    var isConfirmTrashCurrentPresented: Bool = false
+    var activeTrashConfirmation: TrashConfirmationKind?
+    private var isTrashing: Bool = false
     var activeToast: ToastNotification?
     var isCleanMode: Bool = false
     var histogramChannel: HistogramChannel = .all
@@ -77,6 +84,7 @@ final class ViewerViewModel {
     let analysisCache = PhotoAnalysisCache()
     let cullingStore = CullingStore()
     let editStore = EditStore()
+    let aiCoachStore = AICoachStore()
     let aiCredentialsStore = AICoachCredentialsStore()
     let keyboardLayout = KeyboardLayoutResolver()
     private let coachEngine = ExposureCoachEngine()
@@ -503,6 +511,7 @@ final class ViewerViewModel {
                 self.isPeekingOriginal = false
                 self.isDraggingStraighten = false
                 self.draftEdit = .identity
+                self.activeTrashConfirmation = nil
                 self.sessionSummary = nil
                 self.filmstripFilter = .all
                 self.resetZoom(animated: false)
@@ -511,11 +520,17 @@ final class ViewerViewModel {
                 await self.analysisCache.clear()
                 let savedState = await self.cullingStore.loadState(for: result.folderURL)
                 let savedEditState = await self.editStore.loadState(for: result.folderURL)
+                let savedCritiques = await self.aiCoachStore.loadCritiques(
+                    for: result.assets,
+                    pruningOrphansIn: result.folderURL,
+                    recursive: result.scannedRecursively
+                )
                 guard !Task.isCancelled else { return }
 
                 let validIDs = Set(result.assets.map(\.id))
                 self.cullingFlags = savedState.flagsByAssetID.filter { validIDs.contains($0.key) && $0.value != .unflagged }
                 self.savedEdits = savedEditState.editsByAssetID.filter { validIDs.contains($0.key) && !$0.value.isIdentity }
+                self.aiCritiquesByAssetID = savedCritiques
 
                 guard !result.assets.isEmpty else {
                     self.statusMessage = "В папке «\(result.folderURL.lastPathComponent)» и её подпапках нет поддерживаемых фотографий."
@@ -826,8 +841,13 @@ final class ViewerViewModel {
     }
 
     func requestTrashRejected() {
-        guard rejectsCount > 0 else { return }
-        isConfirmTrashRejectsPresented = true
+        guard rejectsCount > 0,
+              activeTrashConfirmation == nil,
+              !isSessionSummaryPresented,
+              !isTrashing else {
+            return
+        }
+        activeTrashConfirmation = .rejectedPhotos
     }
 
     func confirmTrashRejected() {
@@ -839,8 +859,13 @@ final class ViewerViewModel {
     }
 
     func requestTrashCurrent() {
-        guard currentAsset != nil else { return }
-        isConfirmTrashCurrentPresented = true
+        guard currentAsset != nil,
+              activeTrashConfirmation == nil,
+              !isSessionSummaryPresented,
+              !isTrashing else {
+            return
+        }
+        activeTrashConfirmation = .currentPhoto
     }
 
     func confirmTrashCurrent() {
@@ -850,54 +875,130 @@ final class ViewerViewModel {
         }
     }
 
+    func dismissTrashDialog() {
+        activeTrashConfirmation = nil
+    }
+
+    func confirmTrashDialog(_ kind: TrashConfirmationKind) {
+        guard activeTrashConfirmation == kind else { return }
+        activeTrashConfirmation = nil
+        switch kind {
+        case .currentPhoto:
+            confirmTrashCurrent()
+        case .rejectedPhotos:
+            confirmTrashRejected()
+        }
+    }
+
     private func performTrash(targets: [PhotoAsset]) async {
+        guard !isTrashing else { return }
+        isTrashing = true
+        defer { isTrashing = false }
+
+        let trashFolderURL = folderURL?.standardizedFileURL
         let result = await Task.detached(priority: .userInitiated) {
             FileActionsService.moveToTrash(assets: targets)
         }.value
 
         let trashedSet = Set(result.trashedAssetIDs)
         if !trashedSet.isEmpty {
-            let previousIndex = selectedIndex
-            assets.removeAll { trashedSet.contains($0.id) }
-            for id in trashedSet {
-                cullingFlags.removeValue(forKey: id)
-                savedEdits.removeValue(forKey: id)
-                aiCritiquesByAssetID.removeValue(forKey: id)
-                folderMetadataByID.removeValue(forKey: id)
-                folderReportsByID.removeValue(forKey: id)
-                folderSeverities.removeValue(forKey: id)
-            }
+            let trashedAssets = targets.filter { trashedSet.contains($0.id) }
+            let idsToRemove = Array(trashedSet)
 
-            if let folderURL {
-                let idsToRemove = Array(trashedSet)
-                Task {
-                    _ = try? await cullingStore.removeAssets(idsToRemove, in: folderURL)
-                    _ = try? await editStore.removeAssets(idsToRemove, in: folderURL)
+            await aiCoachStore.removeCritiques(for: trashedAssets)
+
+            var storeFolderURLs: [URL] = []
+            var seenFolderPaths = Set<String>()
+            if let trashFolderURL,
+               seenFolderPaths.insert(trashFolderURL.path).inserted {
+                storeFolderURLs.append(trashFolderURL)
+            }
+            for asset in trashedAssets {
+                let dirURL = asset.displayURL.deletingLastPathComponent().standardizedFileURL
+                if seenFolderPaths.insert(dirURL.path).inserted {
+                    storeFolderURLs.append(dirURL)
                 }
             }
-
-            if isEditing, let currentID = currentAsset?.id, trashedSet.contains(currentID) {
-                isEditing = false
-                isPeekingOriginal = false
-                draftEdit = .identity
+            for dirURL in storeFolderURLs {
+                _ = try? await cullingStore.removeAssets(idsToRemove, in: dirURL)
+                _ = try? await editStore.removeAssets(idsToRemove, in: dirURL)
+            }
+            for id in idsToRemove {
+                await cache.invalidate(assetID: id)
+                await analysisCache.invalidate(assetID: id)
             }
 
-            refreshSessionSummary()
+            if folderURL?.standardizedFileURL == trashFolderURL {
+                let previousIndex = selectedIndex
+                let previousCurrentID = currentAsset?.id
 
-            if assets.isEmpty {
-                currentDecoded = nil
-        currentRenderedEditedImage = nil
-        currentMetadata = nil
-        currentHistogramResult = nil
-        currentVisionResult = nil
-        currentCoachReport = nil
-        isEditing = false
-        isPeekingOriginal = false
-        selectedIndex = 0
-        statusMessage = "Все фотографии из папки перемещены в Корзину."
-            } else {
-                let nextIndex = min(previousIndex, assets.count - 1)
-                select(index: nextIndex, forceReload: true)
+                assets.removeAll { trashedSet.contains($0.id) }
+                for id in trashedSet {
+                    cullingFlags.removeValue(forKey: id)
+                    savedEdits.removeValue(forKey: id)
+                    aiCritiquesByAssetID.removeValue(forKey: id)
+                    folderMetadataByID.removeValue(forKey: id)
+                    folderReportsByID.removeValue(forKey: id)
+                    folderSeverities.removeValue(forKey: id)
+                }
+
+                if let previousCurrentID, trashedSet.contains(previousCurrentID) {
+                    aiCoachTask?.cancel()
+                    aiCoachTask = nil
+                    isLoadingAICoach = false
+                    isPreviewingAICrop = false
+                    aiCoachErrorMessage = nil
+
+                    if isEditing {
+                        isEditing = false
+                        isPeekingOriginal = false
+                        isDraggingStraighten = false
+                        draftEdit = .identity
+                    }
+                }
+
+                refreshSessionSummary()
+
+                if assets.isEmpty {
+                    loadTask?.cancel()
+                    loadTask = nil
+                    metadataTask?.cancel()
+                    metadataTask = nil
+                    histogramTask?.cancel()
+                    histogramTask = nil
+                    visionTask?.cancel()
+                    visionTask = nil
+                    folderScanTask?.cancel()
+                    folderScanTask = nil
+                    renderEditTask?.cancel()
+                    renderEditTask = nil
+                    aiCoachTask?.cancel()
+                    aiCoachTask = nil
+                    currentDecoded = nil
+                    currentRenderedEditedImage = nil
+                    currentMetadata = nil
+                    currentHistogramResult = nil
+                    currentVisionResult = nil
+                    currentCoachReport = nil
+                    isLoadingImage = false
+                    isLoadingHistogram = false
+                    isLoadingVision = false
+                    isLoadingAICoach = false
+                    isDraggingStraighten = false
+                    isPreviewingAICrop = false
+                    aiCoachErrorMessage = nil
+                    draftEdit = .identity
+                    isEditing = false
+                    isPeekingOriginal = false
+                    selectedIndex = 0
+                    statusMessage = "Все фотографии из папки перемещены в Корзину."
+                } else if let previousCurrentID,
+                          let keptIndex = assets.firstIndex(where: { $0.id == previousCurrentID }) {
+                    selectedIndex = keptIndex
+                } else {
+                    let nextIndex = min(previousIndex, assets.count - 1)
+                    select(index: nextIndex, forceReload: true)
+                }
             }
         }
 
@@ -1543,6 +1644,10 @@ final class ViewerViewModel {
         return aiCritiquesByAssetID[id]
     }
 
+    func hasAICritique(for asset: PhotoAsset) -> Bool {
+        aiCritiquesByAssetID[asset.id] != nil
+    }
+
     var hasConfiguredAICoach: Bool {
         switch aiCoachSettings.provider {
         case .gemini:
@@ -1594,6 +1699,7 @@ final class ViewerViewModel {
         isLoadingAICoach = true
         isPreviewingAICrop = false
 
+        let targetAsset = asset
         let assetID = asset.id
         let expectedIndex = selectedIndex
         let metadataSnapshot = currentMetadata
@@ -1626,6 +1732,7 @@ final class ViewerViewModel {
                 if critique.suggestedCrop != nil {
                     self.isPreviewingAICrop = true
                 }
+                try? await self.aiCoachStore.saveCritique(critique, for: targetAsset)
             } catch is CancellationError {
                 guard self.selectedIndex == expectedIndex else { return }
                 self.isLoadingAICoach = false
@@ -1662,13 +1769,27 @@ final class ViewerViewModel {
     }
 
     func handleKeyEvent(_ event: NSEvent) -> Bool {
+        if let trashDialog = activeTrashConfirmation {
+            switch event.keyCode {
+            case ViewerKeyCode.keyReturn, ViewerKeyCode.keypadEnter:
+                confirmTrashDialog(trashDialog)
+                return true
+            case ViewerKeyCode.escape:
+                dismissTrashDialog()
+                return true
+            default:
+                // Block background viewer shortcuts while the delete dialog is open.
+                return true
+            }
+        }
+
         if isShowingAISettingsPopover {
             return false
         }
 
         if isEditing {
             switch event.keyCode {
-            case ViewerKeyCode.keyE, ViewerKeyCode.keyReturn:
+            case ViewerKeyCode.keyE, ViewerKeyCode.keyReturn, ViewerKeyCode.keypadEnter:
                 exitEditMode(commit: true)
                 return true
             case ViewerKeyCode.escape:

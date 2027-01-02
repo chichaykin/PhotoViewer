@@ -31,9 +31,16 @@ public actor CullingStore {
     }
 
     public func saveState(_ state: FolderCullingState, for folderURL: URL) throws {
-        try FileManager.default.createDirectory(at: sessionsDirectory, withIntermediateDirectories: true)
         let standardizedPath = folderURL.standardizedFileURL.path
         let fileURL = sessionFileURL(forFolderPath: standardizedPath)
+        if state.flagsByAssetID.isEmpty {
+            if FileManager.default.fileExists(atPath: fileURL.path) {
+                try FileManager.default.removeItem(at: fileURL)
+            }
+            return
+        }
+
+        try FileManager.default.createDirectory(at: sessionsDirectory, withIntermediateDirectories: true)
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -50,6 +57,11 @@ public actor CullingStore {
     }
 
     public func removeAssets(_ assetIDs: [String], in folderURL: URL) throws -> FolderCullingState {
+        let standardizedPath = folderURL.standardizedFileURL.path
+        let fileURL = sessionFileURL(forFolderPath: standardizedPath)
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            return FolderCullingState(folderPath: standardizedPath)
+        }
         var state = loadState(for: folderURL)
         state.removeAssets(assetIDs)
         try saveState(state, for: folderURL)

@@ -127,6 +127,28 @@ public struct AICoachCritique: Sendable, Codable, Hashable {
     }
 }
 
+public struct StoredAICoachCritique: Sendable, Codable, Hashable {
+    public let assetID: String
+    public let directoryPath: String
+    public let filePaths: [String]
+    public let critique: AICoachCritique
+    public let updatedAt: Date
+
+    public init(
+        assetID: String,
+        directoryPath: String,
+        filePaths: [String],
+        critique: AICoachCritique,
+        updatedAt: Date = Date()
+    ) {
+        self.assetID = assetID
+        self.directoryPath = directoryPath
+        self.filePaths = filePaths
+        self.critique = critique
+        self.updatedAt = updatedAt
+    }
+}
+
 public enum AICoachPromptBuilder {
     public static func buildPrompts(
         metadata: PhotoMetadata?,

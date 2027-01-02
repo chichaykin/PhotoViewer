@@ -5,11 +5,18 @@ public struct FolderScanResult: Sendable {
     public let folderURL: URL
     public let assets: [PhotoAsset]
     public let initialSelectionID: String?
+    public let scannedRecursively: Bool
 
-    public init(folderURL: URL, assets: [PhotoAsset], initialSelectionID: String?) {
+    public init(
+        folderURL: URL,
+        assets: [PhotoAsset],
+        initialSelectionID: String?,
+        scannedRecursively: Bool = false
+    ) {
         self.folderURL = folderURL
         self.assets = assets
         self.initialSelectionID = initialSelectionID
+        self.scannedRecursively = scannedRecursively
     }
 }
 
@@ -114,7 +121,8 @@ public enum FolderScanner {
         return FolderScanResult(
             folderURL: folderURL,
             assets: assets,
-            initialSelectionID: initialSelectionID
+            initialSelectionID: initialSelectionID,
+            scannedRecursively: shouldRecurse
         )
     }
 }

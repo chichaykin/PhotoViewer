@@ -26,6 +26,20 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$BIN_PATH" "$MACOS_DIR/PhotoViewerApp"
 chmod +x "$MACOS_DIR/PhotoViewerApp"
 
+ICON_SOURCE="$ROOT_DIR/Resources/AppIcon/AppIcon.icns"
+if [[ ! -f "$ICON_SOURCE" ]]; then
+    echo "Error: App icon not found at $ICON_SOURCE" >&2
+    exit 1
+fi
+cp "$ICON_SOURCE" "$RESOURCES_DIR/AppIcon.icns"
+
+ASSETS_CAR_SOURCE="$ROOT_DIR/Resources/AppIcon/Assets.car"
+if [[ ! -f "$ASSETS_CAR_SOURCE" ]]; then
+    echo "Error: Compiled asset catalog not found at $ASSETS_CAR_SOURCE" >&2
+    exit 1
+fi
+cp "$ASSETS_CAR_SOURCE" "$RESOURCES_DIR/Assets.car"
+
 cat > "$CONTENTS_DIR/Info.plist" << 'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -37,6 +51,10 @@ cat > "$CONTENTS_DIR/Info.plist" << 'PLIST'
     <string>PhotoViewer</string>
     <key>CFBundleExecutable</key>
     <string>PhotoViewerApp</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>local.photoviewer.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -48,7 +66,7 @@ cat > "$CONTENTS_DIR/Info.plist" << 'PLIST'
     <key>CFBundleShortVersionString</key>
     <string>0.1.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
     <key>NSHighResolutionCapable</key>
@@ -84,5 +102,10 @@ cat > "$CONTENTS_DIR/Info.plist" << 'PLIST'
 </dict>
 </plist>
 PLIST
+
+codesign --force --deep --sign - "$APP_DIR"
+touch "$APP_DIR"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP_DIR" >/dev/null 2>&1 || true
+mdimport "$APP_DIR" >/dev/null 2>&1 || true
 
 echo "Created $APP_DIR"

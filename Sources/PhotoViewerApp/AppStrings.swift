@@ -505,5 +505,11 @@ struct AppStrings: Sendable {
     var dialogTrashRejectsTitle: String { t("Переместить отмеченный брак в Корзину?", "Move rejected photos to Trash?") }
     var dialogTrashCurrentTitle: String { t("Переместить текущий кадр в Корзину?", "Move current photo to Trash?") }
     var dialogMoveToTrash: String { t("В Корзину", "Move to Trash") }
+    var dialogMoveToTrashHelp: String {
+        t("Подтвердить перемещение в Корзину macOS (Return / ↩)", "Confirm moving to macOS Trash (Return / ↩)")
+    }
     var dialogCancel: String { t("Отмена", "Cancel") }
+    var dialogCancelHelp: String {
+        t("Отменить удаление (Esc)", "Cancel deletion (Esc)")
+    }
 }

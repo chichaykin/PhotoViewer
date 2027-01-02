@@ -31,9 +31,16 @@ public actor EditStore {
     }
 
     public func saveState(_ state: FolderEditState, for folderURL: URL) throws {
-        try FileManager.default.createDirectory(at: editsDirectory, withIntermediateDirectories: true)
         let standardizedPath = folderURL.standardizedFileURL.path
         let fileURL = editFileURL(forFolderPath: standardizedPath)
+        if state.editsByAssetID.isEmpty {
+            if FileManager.default.fileExists(atPath: fileURL.path) {
+                try FileManager.default.removeItem(at: fileURL)
+            }
+            return
+        }
+
+        try FileManager.default.createDirectory(at: editsDirectory, withIntermediateDirectories: true)
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -50,6 +57,11 @@ public actor EditStore {
     }
 
     public func removeAssets(_ assetIDs: [String], in folderURL: URL) throws -> FolderEditState {
+        let standardizedPath = folderURL.standardizedFileURL.path
+        let fileURL = editFileURL(forFolderPath: standardizedPath)
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            return FolderEditState(folderPath: standardizedPath)
+        }
         var state = loadState(for: folderURL)
         state.removeAssets(assetIDs)
         try saveState(state, for: folderURL)
